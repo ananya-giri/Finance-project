@@ -1,12 +1,13 @@
 """
-CrewAI Financial Analysis Orchestrator
-FR-015 to FR-023: Advanced multi-agent orchestration using CrewAI + LangChain + Gemini LLM.
+CrewAI Financial Analysis Orchestrator — LLM narration layer.
 
-Coordinates four specialized AI agents:
-  1. Financial Analyst Agent  (FR-016)
-  2. Market Intelligence Agent (FR-017, FR-018)
-  3. Forecasting Agent         (FR-020)
-  4. Strategy Recommendation Agent (FR-021, FR-022)
+This is NOT the FR-015–FR-023 multi-agent system: those requirements are
+implemented by the deterministic hand-rolled agents in
+backend/app/services/agents/ (POST /orchestration/run), which remain the
+system of record (stance, conviction, dossier). This crew adds Gemini
+narration on top of the same underlying numbers: its forecasting tool
+reads the PredictionEngine forecasts, and its output is free text with
+no stance, conviction or dossier of its own.
 """
 
 import os

@@ -95,17 +95,26 @@ class RecommendationService:
         oldest = annual_metrics[0]
         years_span = max(1, len(annual_metrics) - 1)
 
-        # Growth rates
-        rev_cagr = 8.5
-        if oldest.revenue and latest.revenue and oldest.revenue > 0 and latest.revenue > 0:
+        # No revenue history, no recommendations: the old code silently
+        # invented a $100B company (revenue 1e11) with 8.5% growth.
+        if latest.revenue is None or oldest.revenue is None:
+            raise ValueError(
+                f"No revenue data for {ticker} — cannot build recommendations."
+            )
+        revenue = float(latest.revenue)
+
+        # Growth rate from the company's own history (0.0 only when the
+        # history is non-positive, where a growth rate is meaningless).
+        if oldest.revenue > 0 and latest.revenue > 0:
             rev_cagr = round(((latest.revenue / oldest.revenue) ** (1 / years_span) - 1) * 100, 2)
+        else:
+            rev_cagr = 0.0
 
         op_margin = float(latest.operating_margin or 0.25)
         roe = float(latest.roe or 0.35)
         debt_ratio = float(latest.debt_ratio or 0.45)
-        fcf = float(latest.free_cash_flow or (float(latest.revenue or 1e11) * 0.18))
-        net_profit = float(latest.net_profit or (float(latest.revenue or 1e11) * 0.20))
-        revenue = float(latest.revenue or 1e11)
+        fcf = float(latest.free_cash_flow or (revenue * 0.18))
+        net_profit = float(latest.net_profit or (revenue * 0.20))
 
         # Macro indicators
         high_rate = db.query(EconomicIndicator).filter(
@@ -118,6 +127,17 @@ class RecommendationService:
         ).limit(3).all()
 
         macro_events_summary = [f"{e.title} ({e.impact_category}: {e.severity})" for e in recent_events]
+
+        # Data grounding: share of the 5 key inputs that are real reported
+        # values rather than generic fallbacks. (Revenue is guaranteed real
+        # above; the other four may be estimates.)
+        real_fields = 1 + sum([
+            latest.operating_margin is not None,
+            latest.roe is not None,
+            latest.debt_ratio is not None,
+            latest.free_cash_flow is not None,
+        ])
+        data_completeness_pct = round(100.0 * real_fields / 5, 1)
 
         return {
             "ticker": comp.ticker,
@@ -132,7 +152,8 @@ class RecommendationService:
             "net_profit": net_profit,
             "high_rate_environment": high_rate,
             "macro_events": macro_events_summary,
-            "fiscal_period": latest.fiscal_period or "LATEST"
+            "fiscal_period": latest.fiscal_period or "LATEST",
+            "data_completeness_pct": data_completeness_pct
         }
 
     @classmethod
@@ -479,12 +500,17 @@ class RecommendationService:
             context.update(context_params)
 
         # 2. ChromaDB RAG retrieval
+        # (search_similar returns a dict with a "results" list of
+        # {"id", "text", "metadata", "similarity_score"} — the old call
+        # passed top_k=, which the function does not accept, and then
+        # iterated the dict itself, so rag_context was always empty.)
         rag_context = ""
         try:
             rag_query = f"{ticker_upper} strategy cost optimization investment growth margin capital allocation"
-            similar_chunks = ChromaService.search_similar(query=rag_query, ticker=ticker_upper, top_k=4)
-            if similar_chunks:
-                rag_context = "\n---\n".join([c.get("content", "") for c in similar_chunks])
+            search_result = ChromaService.search_similar(query=rag_query, ticker=ticker_upper, n_results=4)
+            chunks = search_result.get("results", []) if isinstance(search_result, dict) else []
+            if chunks:
+                rag_context = "\n---\n".join([c.get("text", "") for c in chunks])
         except Exception as e:
             logger.debug(f"ChromaDB lookup for recommendations omitted: {e}")
 
@@ -507,7 +533,9 @@ class RecommendationService:
             total_recommendations=len(recommendations),
             top_priority_category=top_cat,
             methodology="LangChain + ChromaDB RAG + Multi-Agent Intelligence",
-            confidence_score=91.5,
+            # Grounding, not accuracy: share of key inputs that are reported
+            # values. (Was a hardcoded 91.5.)
+            confidence_score=context.get("data_completeness_pct", 0.0),
             status="COMPLETED"
         )
         db.add(report_row)
@@ -522,7 +550,8 @@ class RecommendationService:
             "total_recommendations": len(recommendations),
             "top_priority_category": top_cat,
             "methodology": report_row.methodology,
-            "confidence_score": 91.5,
+            "confidence_score": context.get("data_completeness_pct", 0.0),
+            "confidence_basis": "share of key inputs that are reported values (not fallbacks)",
             "created_at": report_row.created_at.isoformat(),
             "status": "COMPLETED"
         }

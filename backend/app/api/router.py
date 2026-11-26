@@ -680,20 +680,44 @@ def get_orchestration_run_detail(run_id: str, db: Session = Depends(get_db)):
 @router.post("/crewai/run")
 def run_crewai_analysis(req: OrchestrationRunRequest, db: Session = Depends(get_db)):
     """
-    CrewAI multi-agent analysis using LangChain tools and Gemini LLM.
-    FR-015 to FR-023: Advanced agent orchestration with real LLM reasoning.
+    LLM-narrated financial analysis using CrewAI + LangChain + Gemini.
 
-    Runs four specialized AI agents sequentially:
-    - Senior Financial Analyst (FR-016)
-    - Market Intelligence Specialist (FR-017, FR-018)
-    - Quantitative Forecasting Expert (FR-020)
-    - Strategic Investment Advisor (FR-021, FR-022)
+    This is NOT the FR-015–FR-023 multi-agent system: those requirements
+    are implemented by the deterministic hand-rolled agents behind
+    POST /orchestration/run, which remain the system of record (stance,
+    conviction and dossier). This endpoint adds an LLM narrative on top:
+    its forecasting tool reads the same PredictionEngine forecasts as
+    /predictions, and the deterministic result is attached below for
+    comparison. Do not present the LLM text as the FR-015–FR-023 outcome.
 
     Requires GOOGLE_API_KEY to be set in backend/.env
     """
     from backend.app.services.crewai_orchestrator import FinancialCrewOrchestrator
     orchestrator = FinancialCrewOrchestrator()
     result = orchestrator.run_analysis(ticker=req.ticker, db=db)
+    # Attach the deterministic system-of-record result so the two answers
+    # sit side by side with clear labels instead of silently disagreeing.
+    try:
+        latest = (
+            db.query(OrchestrationRun)
+            .filter(OrchestrationRun.ticker == req.ticker.upper().strip())
+            .order_by(OrchestrationRun.created_at.desc())
+            .first()
+        )
+        if latest is not None:
+            result["deterministic_stance"] = latest.consensus_stance
+            result["deterministic_conviction"] = latest.confidence_score
+            result["deterministic_run_id"] = latest.run_id
+        else:
+            result["deterministic_stance"] = None
+            result["deterministic_conviction"] = None
+            result["deterministic_run_id"] = None
+        result["scope_note"] = (
+            "LLM narration; the deterministic FR-015–FR-023 result "
+            "(deterministic_stance / deterministic_conviction) is the system of record."
+        )
+    except Exception:
+        pass
     return result
 
 

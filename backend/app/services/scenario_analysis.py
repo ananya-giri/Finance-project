@@ -97,20 +97,23 @@ class ScenarioAnalysisEngine:
         )
 
         if not metric:
-            # Fallback to defaults if no structured metrics
-            return {
-                "revenue": 100_000_000_000.0,
-                "ebitda": 30_000_000_000.0,
-                "net_profit": 20_000_000_000.0,
-                "operating_cash_flow": 24_000_000_000.0,
-                "free_cash_flow": 20_000_000_000.0,
-                "eps": 6.50,
-                "debt_ratio": 0.45,
-                "total_debt": 45_000_000_000.0,
-                "fiscal_period": "LATEST_ANNUAL"
-            }
+            # No structured metrics at all: fail loudly instead of inventing
+            # a $100B-scale baseline for a company we know nothing about.
+            # (The old code silently returned AAPL-scale defaults here.)
+            raise ValueError(
+                f"No structured metrics found for {ticker}. "
+                "Please ingest historical data first."
+            )
 
-        rev = float(metric.revenue or 100_000_000_000.0)
+        if metric.revenue is None:
+            raise ValueError(
+                f"No revenue figure for {ticker} in the latest metrics. "
+                "Cannot build a scenario baseline without revenue."
+            )
+
+        # Per-field fallbacks below are ratios of the company's OWN real
+        # revenue (an estimate, not a fabricated company scale).
+        rev = float(metric.revenue)
         ebitda = float(metric.ebitda or (rev * 0.30))
         net_prof = float(metric.net_profit or (rev * 0.20))
         ocf = float(metric.operating_cash_flow or (rev * 0.24))
@@ -419,12 +422,17 @@ class ScenarioAnalysisEngine:
         impacts = cls._compute_quantitative_shock(scenario_type_upper, params, baseline)
 
         # 3. Retrieve relevant ChromaDB context
+        # (search_similar returns a dict with a "results" list of
+        # {"id", "text", "metadata", "similarity_score"} — the old call
+        # passed top_k=, which the function does not accept, and then
+        # iterated the dict itself, so rag_context was always empty.)
         rag_context = ""
         try:
             rag_query = f"{ticker_upper} risks {scenario_type_upper} revenue exposure debt supply chain"
-            similar_chunks = ChromaService.search_similar(query=rag_query, ticker=ticker_upper, top_k=3)
-            if similar_chunks:
-                rag_context = "\n---\n".join([c.get("content", "") for c in similar_chunks])
+            search_result = ChromaService.search_similar(query=rag_query, ticker=ticker_upper, n_results=3)
+            chunks = search_result.get("results", []) if isinstance(search_result, dict) else []
+            if chunks:
+                rag_context = "\n---\n".join([c.get("text", "") for c in chunks])
         except Exception as e:
             logger.debug(f"ChromaDB lookup for scenario omitted: {e}")
 

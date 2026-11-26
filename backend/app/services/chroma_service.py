@@ -10,8 +10,10 @@ from typing import List, Dict, Any, Optional
 
 logger = logging.getLogger("chroma_service")
 
-# ChromaDB persistent data directory (relative to project root)
-CHROMA_DB_PATH = str(Path(__file__).resolve().parents[5] / "data" / "chroma_db")
+# ChromaDB persistent data directory (relative to project root).
+# This file lives at backend/app/services/, so the repo root is parents[3].
+# (Was parents[5], which pointed outside the repo at /home/<user>/data/chroma_db.)
+CHROMA_DB_PATH = str(Path(__file__).resolve().parents[3] / "data" / "chroma_db")
 
 _chroma_client = None
 _financial_docs_collection = None

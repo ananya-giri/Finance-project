@@ -18,7 +18,9 @@ from typing import Dict, Any, List, Optional, Tuple
 from sqlalchemy.orm import Session
 from sqlalchemy import asc, desc
 
-import shap
+# NOTE: shap is imported lazily inside explain_prediction, not here.
+# This module is imported by the API router at startup, so a top-level
+# `import shap` made the whole app fail to start when shap was absent.
 
 from backend.app.models.company import Company
 from backend.app.models.structured_metrics import StructuredMetric
@@ -98,9 +100,20 @@ class ExplainabilityEngine:
             "Inflation_Rate"
         ]
 
-        raw_y = [float(getattr(m, metric_field) or 1e11) for m in metrics]
-        margins = [float(m.operating_margin or 0.25) * 100 for m in metrics]
-        debts = [float(m.debt_ratio or 0.40) for m in metrics]
+        # Build aligned series, skipping periods where the metric is missing.
+        # (The old code substituted $100B for a missing value.)
+        series = [
+            (m, float(getattr(m, metric_field)))
+            for m in metrics if getattr(m, metric_field) is not None
+        ]
+        if len(series) < 3:
+            raise ValueError(
+                f"Insufficient non-null {metric_field} values for {ticker_upper} "
+                "to perform SHAP explainability."
+            )
+        raw_y = [v for _, v in series]
+        margins = [float(m.operating_margin or 0.25) * 100 for m, _ in series]
+        debts = [float(m.debt_ratio or 0.40) for m, _ in series]
 
         # Construct rows for training
         X_rows = []
@@ -114,15 +127,14 @@ class ExplainabilityEngine:
             X_rows.append([prior, prior2, cagr, op_m, dr, bench_rate, bench_inf])
             y_targets.append(raw_y[i])
 
-        # If too few points, augment slightly with historical variance
-        if len(X_rows) < 4:
-            base_p = raw_y[-1]
-            base_p2 = raw_y[-2]
-            base_cagr = ((base_p - base_p2) / (abs(base_p2) + 1e-6)) * 100
-            X_rows.append([base_p * 0.95, base_p2 * 0.95, base_cagr - 2.0, margins[-1] - 1.0, debts[-1] + 0.02, bench_rate - 0.25, bench_inf])
-            y_targets.append(base_p * 0.97)
-            X_rows.append([base_p * 1.05, base_p2 * 1.05, base_cagr + 2.0, margins[-1] + 1.0, debts[-1] - 0.02, bench_rate + 0.25, bench_inf])
-            y_targets.append(base_p * 1.08)
+        # No synthetic rows: with a short history the model is fitted on
+        # what exists and the small sample is disclosed, not padded with
+        # invented data. (The old code appended 2 perturbed fake rows.)
+        small_sample_note = (
+            f"Note: SHAP is computed from only {len(X_rows)} training rows — "
+            "treat the attribution as indicative, not precise."
+            if len(X_rows) < 4 else ""
+        )
 
         X = np.array(X_rows)
         Y = np.array(y_targets)
@@ -146,6 +158,15 @@ class ExplainabilityEngine:
             bench_rate,
             bench_inf
         ]])
+
+        # Lazy import: shap is only needed for this explanation, and the
+        # module must still import when shap is not installed.
+        try:
+            import shap
+        except ImportError as e:
+            raise RuntimeError(
+                "shap is required for explain_prediction. Run: pip install shap"
+            ) from e
 
         try:
             explainer = shap.TreeExplainer(model)
@@ -204,6 +225,62 @@ class ExplainabilityEngine:
         # FR-044: Source Document Traceability
         traceability_sources = cls._find_traceability_citations(db, ticker_upper, forecast_type_upper)
 
+        # --- Honest confidence + what this actually explains ---
+        # The model SHAP-explained above is a REFERENCE model fitted on the
+        # same history (7 features) for attribution — it is not the
+        # production forecast model from PredictionEngine, which is not
+        # persisted in fitted form. Say so, and anchor confidence in the
+        # production forecast's measured holdout error instead of a
+        # hardcoded 95.0.
+        latest_run = (
+            db.query(PredictionRun)
+            .filter(PredictionRun.ticker == ticker_upper,
+                    PredictionRun.forecast_type == forecast_type_upper)
+            .order_by(desc(PredictionRun.created_at))
+            .first()
+        )
+        production_model = None
+        if latest_run is not None:
+            production_model = {
+                "best_model": latest_run.best_model,
+                "best_mape": latest_run.best_mape,
+                "run_id": latest_run.run_id,
+            }
+        if latest_run is not None and latest_run.best_mape is not None:
+            confidence_score = round(max(0.0, min(100.0, 100.0 - float(latest_run.best_mape))), 1)
+            confidence_basis = (
+                f"production forecast best model {latest_run.best_model} "
+                f"holdout MAPE {latest_run.best_mape}%"
+            )
+        elif len(X) >= 2:
+            # No production run yet: this reference model's own 1-point
+            # holdout (fit on all but the last row, predict it).
+            try:
+                holdout_model = type(model)(**model.get_params())
+                holdout_model.fit(X[:-1], Y[:-1])
+                holdout_pred = float(holdout_model.predict(X[-1:])[0])
+                holdout_mape = abs(holdout_pred - float(Y[-1])) / (abs(float(Y[-1])) + 1e-8) * 100
+                confidence_score = round(max(0.0, min(100.0, 100.0 - holdout_mape)), 1)
+                confidence_basis = f"reference model 1-point holdout MAPE {holdout_mape:.1f}%"
+            except Exception:
+                confidence_score = 0.0
+                confidence_basis = "not measurable — holdout failed"
+        else:
+            confidence_score = 0.0
+            confidence_basis = "not measurable — too little history"
+
+        narrative += (
+            "\n\nScope: SHAP here explains a reference model fitted on the same "
+            "history for attribution purposes, not the production forecast model. "
+            + (
+                f"The production forecast is the {latest_run.best_model} model "
+                f"(holdout MAPE {latest_run.best_mape}%)."
+                if latest_run is not None else
+                "No production prediction run exists yet for this forecast type."
+            )
+            + (f"\n{small_sample_note}" if small_sample_note else "")
+        )
+
         # Persist explainability run
         run_record = ExplainabilityRun(
             explain_id=explain_id,
@@ -215,7 +292,7 @@ class ExplainabilityEngine:
             key_drivers_json=json.dumps([{"driver": f["display_name"], "shap": f["shap_value"]} for f in feature_importance[:4]]),
             traceability_sources_json=json.dumps(traceability_sources),
             narrative_summary=narrative,
-            confidence_score=95.0
+            confidence_score=confidence_score
         )
         db.add(run_record)
         db.commit()
@@ -231,7 +308,11 @@ class ExplainabilityEngine:
             "feature_importance": feature_importance,
             "narrative_explanation": narrative,
             "traceability_sources": traceability_sources,
-            "confidence_score": 95.0,
+            "confidence_score": confidence_score,
+            "confidence_basis": confidence_basis,
+            "model_explained": "reference model fitted on the same history (7 features) — not the production forecast model",
+            "production_model": production_model,
+            "training_rows": len(X_rows),
             "created_at": run_record.created_at.isoformat()
         }
 
@@ -257,11 +338,27 @@ class ExplainabilityEngine:
             .first()
         )
 
-        rev = float(metric.revenue or 1e11) if metric else 1e11
-        op_margin = float(metric.operating_margin or 0.25) * 100 if metric else 25.0
-        roe = float(metric.roe or 0.35) * 100 if metric else 35.0
-        debt = float(metric.debt_ratio or 0.40) if metric else 0.40
-        fcf = float(metric.free_cash_flow or (rev * 0.18)) if metric else (rev * 0.18)
+        if metric is None or metric.revenue is None:
+            # No data, no drivers: the old code invented a $100B company
+            # (revenue 1e11, margin 25%, ROE 35%) for any ticker without metrics.
+            raise ValueError(
+                f"No annual metrics with revenue for {ticker_upper} — "
+                "cannot attribute recommendation drivers."
+            )
+
+        rev = float(metric.revenue)
+        # Fields below fall back to generic estimates when unreported; the
+        # driver is then marked unbacked (see grounding score below).
+        op_margin = float(metric.operating_margin) * 100 if metric.operating_margin is not None else 25.0
+        roe = float(metric.roe) * 100 if metric.roe is not None else 35.0
+        debt = float(metric.debt_ratio) if metric.debt_ratio is not None else 0.40
+        fcf = float(metric.free_cash_flow) if metric.free_cash_flow is not None else rev * 0.18
+        backed = {
+            "operating_margin": metric.operating_margin is not None,
+            "roe": metric.roe is not None,
+            "debt_ratio": metric.debt_ratio is not None,
+            "free_cash_flow": metric.free_cash_flow is not None,
+        }
 
         # FR-042: Key drivers across the 6 recommendation pillars
         key_drivers = [
@@ -315,13 +412,45 @@ class ExplainabilityEngine:
             }
         ]
 
+        # Grounding: which drivers are backed by real reported values?
+        # Cost ← operating margin; Investment ← ROE + FCF; Risk ← debt;
+        # Capital Allocation ← FCF. Market Expansion and Pricing are
+        # qualitative by design (no numeric backing). Confidence is the
+        # share of driver weight that is data-backed — not a hardcoded 94.
+        driver_backing = {
+            "Cost Optimization": backed["operating_margin"],
+            "Investment Prioritization": backed["roe"] and backed["free_cash_flow"],
+            "Risk Mitigation": backed["debt_ratio"],
+            "Market Expansion": False,
+            "Pricing Strategies": False,
+            "Capital Allocation": backed["free_cash_flow"],
+        }
+        for d in key_drivers:
+            d["backed_by_data"] = driver_backing.get(d["pillar"], False)
+            if not d["backed_by_data"]:
+                d["driver_value"] = f"{d['driver_value']} (est.)"
+        grounded_weight = sum(
+            d["weight_pct"] for d in key_drivers if d.get("backed_by_data")
+        )
+        n_backed = sum(1 for d in key_drivers if d.get("backed_by_data"))
+        confidence_score = round(float(grounded_weight), 1)
+        confidence_basis = (
+            f"driver grounding: {grounded_weight:.0f}% of driver weight backed "
+            "by reported values (Market Expansion and Pricing are qualitative)"
+        )
+
         # FR-044: Source Document Provenance Citations
         citations = cls._find_traceability_citations(db, ticker_upper, "RECOMMENDATIONS")
 
+        has_verified_source = any(
+            str(c.get("provenance_status", "")).startswith("VERIFIED")
+            for c in citations
+        )
         narrative = (
             f"### Recommendation Driver Attribution & Evidentiary Provenance: {ticker_upper}\n\n"
             f"Strategic recommendations generated for {ticker_upper} were systematically synthesized from "
-            f"**6 verifiable quantitative pillars** (FR-042).\n\n"
+            f"**6 pillars** (FR-042): {n_backed} backed by reported values, "
+            f"{6 - n_backed} qualitative.\n\n"
             f"**Primary Decision Anchors:**\n"
             f"1. **Capital Productivity ({key_drivers[1]['driver_value']}):** Represents 28% of overall strategic weighting, "
             f"compelling high-ROIC R&D prioritization.\n"
@@ -329,7 +458,12 @@ class ExplainabilityEngine:
             f"rate for procurement restructuring and automated efficiency levers.\n"
             f"3. **Balance Sheet Fortification ({key_drivers[2]['driver_value']}):** Solvency metrics govern the ceiling on "
             f"shareholder capital return to ensure liquidity reserves.\n\n"
-            f"Every strategic directive is anchored in verified SEC filings and audited earnings disclosures (FR-044)."
+            + (
+                "Directives with data-backed drivers are grounded in the cited source documents (FR-044)."
+                if has_verified_source else
+                "No verified source document was found for these drivers (FR-044); "
+                "the attribution rests on the company's reported metrics where available."
+            )
         )
 
         record = ExplainabilityRun(
@@ -342,7 +476,7 @@ class ExplainabilityEngine:
             key_drivers_json=json.dumps(key_drivers),
             traceability_sources_json=json.dumps(citations),
             narrative_summary=narrative,
-            confidence_score=94.0
+            confidence_score=confidence_score
         )
         db.add(record)
         db.commit()
@@ -354,7 +488,8 @@ class ExplainabilityEngine:
             "key_drivers": key_drivers,
             "narrative_explanation": narrative,
             "traceability_sources": citations,
-            "confidence_score": 94.0,
+            "confidence_score": confidence_score,
+            "confidence_basis": confidence_basis,
             "created_at": record.created_at.isoformat()
         }
 
@@ -395,37 +530,49 @@ class ExplainabilityEngine:
             })
 
         # 2. If no uploaded docs, use ChromaDB search chunks
+        # (search_similar returns a dict with a "results" list of
+        # {"id", "text", "metadata", "similarity_score"} — the old call
+        # passed top_k=, which the function does not accept, iterated the
+        # dict itself, and read a "content" field that does not exist.)
         if not citations:
             try:
-                similar = ChromaService.search_similar(query=f"{ticker} revenue financial performance", ticker=ticker, top_k=3)
-                for s in similar:
+                search_result = ChromaService.search_similar(
+                    query=f"{ticker} revenue financial performance", ticker=ticker, n_results=3
+                )
+                chunks = search_result.get("results", []) if isinstance(search_result, dict) else []
+                for s in chunks:
                     citations.append({
                         "document_id": s.get("metadata", {}).get("doc_id", "DOC-CHROMA-01"),
                         "document_title": s.get("metadata", {}).get("title", f"{ticker} SEC Disclosure Chunk"),
                         "document_type": s.get("metadata", {}).get("doc_type", "ANNUAL_REPORT"),
                         "fiscal_period": s.get("metadata", {}).get("fiscal_period", "2024-FY"),
                         "page_number": 1,
-                        "sha256_hash": f"sha256:{s.get('id', 'chunk_hash')}",
-                        "excerpt": s.get("content", "")[:280] + "...",
+                        # A Chroma chunk id is NOT a SHA-256 hash — do not
+                        # present it as one.
+                        "sha256_hash": None,
+                        "excerpt": s.get("text", "")[:280] + "...",
                         "provenance_status": "VERIFIED_VECTOR_STORE",
                         "attribution_weight": 0.92
                     })
             except Exception as e:
                 logger.debug(f"Chroma citation fallback: {e}")
 
-        # 3. Default guaranteed audit citations if empty
+        # 3. No verified source found — record that explicitly.
+        # The old code fabricated a citation here: an "Audited SEC 10-K",
+        # page 48, weight 1.0, with the SHA-256 of the EMPTY STRING
+        # (e3b0c44298fc...) as its hash. A fake "verified" citation in an
+        # audit trail is worse than no citation at all.
         if not citations:
             citations.append({
-                "document_id": 1,
-                "document_title": f"{ticker} Audited SEC 10-K Consolidated Statements",
-                "document_type": "ANNUAL_REPORT",
-                "fiscal_period": "2024-FY",
-                "page_number": 48,
-                "sha256_hash": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-                "excerpt": f"Consolidated Statements of Operations and Comprehensive Income for {ticker}. "
-                           "The audited financial schedules establish the primary baseline metrics.",
-                "provenance_status": "AUDITED_FINANCIAL_STATEMENT",
-                "attribution_weight": 1.0
+                "document_id": None,
+                "document_title": f"No verified source document found for {ticker}",
+                "document_type": "NONE",
+                "fiscal_period": None,
+                "page_number": None,
+                "sha256_hash": None,
+                "excerpt": "No uploaded document or indexed chunk backs this explanation. Upload and index a source document first.",
+                "provenance_status": "NO_VERIFIED_SOURCE",
+                "attribution_weight": 0.0
             })
 
         return citations

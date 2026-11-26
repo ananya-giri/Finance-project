@@ -8,25 +8,61 @@ Verifies all functional requirements across:
 """
 
 import sys
+import shutil
+import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from fastapi.testclient import TestClient
-from backend.app.database import SessionLocal, init_db
-from backend.app.main import app
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from backend.app.database import Base, get_db
 from backend.app.services.prediction_engine import PredictionEngine
 from backend.app.services.scenario_analysis import ScenarioAnalysisEngine
 from backend.app.services.recommendation_service import RecommendationService
 from backend.app.services.explainability_engine import ExplainabilityEngine
 
+
+@contextmanager
+def isolated_test_context():
+    """Temp copy of the production DB — this verifier never writes to data/fintech.db.
+    (The old version called init_db() + SessionLocal() on production, which is
+    how the tracked DB accumulated its prediction/scenario runs.)"""
+    with tempfile.TemporaryDirectory() as temp_dir:
+        temp_db_path = Path(temp_dir) / "temp_fintech.db"
+        prod_db = PROJECT_ROOT / "data" / "fintech.db"
+        if prod_db.exists():
+            shutil.copy2(prod_db, temp_db_path)
+        test_engine = create_engine(
+            f"sqlite:///{temp_db_path}", connect_args={"check_same_thread": False}
+        )
+        Base.metadata.create_all(bind=test_engine)
+        TestSession = sessionmaker(autocommit=False, autoflush=False, bind=test_engine)
+        test_db = TestSession()
+        try:
+            yield test_db
+        finally:
+            test_db.close()
+            test_engine.dispose()
+
+
 def run_tests():
+    with isolated_test_context() as db:
+        return _run_tests(db)
+
+
+def _run_tests(db):
+    from fastapi.testclient import TestClient
+    from backend.app.main import app
+
+    # Section 5's API checks run against the SAME temp DB.
+    app.dependency_overrides[get_db] = lambda: db
     print("=" * 70)
     print("FININTEL PLATFORM AUDIT: FR-028 TO FR-044 VERIFICATION SUITE")
     print("=" * 70)
 
-    init_db()
-    db = SessionLocal()
     client = TestClient(app)
     ticker = "AAPL"
 
@@ -124,7 +160,18 @@ def run_tests():
     assert len(citations) > 0, "FR-044: Missing document traceability citations"
     assert "sha256_hash" in citations[0], "FR-044: Missing SHA-256 chunk hash"
     assert "document_title" in citations[0], "FR-044: Missing document title"
-    print(f"  [OK] FR-044: Verified source document traceability across {len(citations)} primary filings (SHA-256: {citations[0]['sha256_hash'][:16]}...)")
+    # Honesty check: no citation may claim verified/audited provenance
+    # without a real hash. The NO_VERIFIED_SOURCE marker carries none.
+    for c in citations:
+        status = str(c.get("provenance_status", ""))
+        if status.startswith("VERIFIED") or status.startswith("AUDITED"):
+            assert c.get("sha256_hash"), f"FR-044: {status} citation without a hash"
+            assert c["sha256_hash"] != "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", (
+                "FR-044: citation carries the SHA-256 of the empty string"
+            )
+    first_hash = citations[0].get("sha256_hash")
+    print(f"  [OK] FR-044: Traceability across {len(citations)} citation(s) "
+          f"(first SHA-256: {first_hash[:16] if first_hash else 'none — no verified source'}...)")
 
     # -------------------------------------------------------------
     # 5. API Endpoints Live Check
@@ -153,7 +200,7 @@ def run_tests():
     print("\n" + "=" * 70)
     print("ALL FUNCTIONAL REQUIREMENTS FR-028 THROUGH FR-044 SUCCESSFULLY VERIFIED!")
     print("=" * 70)
-    db.close()
+    app.dependency_overrides.pop(get_db, None)
 
 if __name__ == "__main__":
     run_tests()

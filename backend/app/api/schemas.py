@@ -99,6 +99,9 @@ class ModelPerformance(BaseModel):
     mape: Optional[float] = None
     status: str
     is_best: Optional[bool] = False
+    holdout_points: Optional[int] = None
+    degenerate: Optional[bool] = False
+    selection_note: Optional[str] = None
 
 class PredictionRunResponse(BaseModel):
     run_id: str
@@ -108,6 +111,8 @@ class PredictionRunResponse(BaseModel):
     best_model: Optional[str] = None
     best_mape: Optional[float] = None
     models: List[ModelPerformance]
+    ml_profit_forecast: Optional[dict] = None
+    selection_notes: List[str] = []
     historical: List[dict]
     forecasts: dict
     status: str

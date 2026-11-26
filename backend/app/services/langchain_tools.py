@@ -247,6 +247,39 @@ def calculate_forecast(ticker: str, metric: str, periods: int) -> str:
                 f"Valid options: {', '.join(sorted(valid_metrics))}"
             )
 
+        # Covered metrics use the real prediction engine (FR-028–FR-032),
+        # not the naive CAGR extrapolation below — so a CrewAI analysis
+        # reports the same forecast as /predictions instead of a third,
+        # different number for the same ticker and metric.
+        _ENGINE_METRICS = {
+            "revenue": "REVENUE",
+            "ebitda": "EBITDA",
+            "net_profit": "PROFIT",
+            "operating_cash_flow": "CASH_FLOW",
+        }
+        if metric in _ENGINE_METRICS:
+            from backend.app.services.prediction_engine import PredictionEngine
+            horizon = {1: "ANNUAL", 3: "THREE_YEAR", 5: "FIVE_YEAR"}.get(periods, "ANNUAL")
+            result = PredictionEngine.run_prediction(db, ticker, _ENGINE_METRICS[metric], horizon)
+            best = result["best_model"]
+            forecasts = result["forecasts"].get(best, [])
+            lines = [
+                f"=== Financial Forecast: {ticker} — {metric.upper()} ===",
+                f"Source: PredictionEngine best model {best} (holdout MAPE {result['best_mape']}%)",
+                f"Historical data points: {len(result['historical'])} annual periods",
+                "",
+                "--- Projections ---",
+            ]
+            for f in forecasts:
+                lines.append(
+                    f"  {f['period']}: {f['value']:,.2f}  "
+                    f"[Range: {f.get('lower', f['value']):,.2f} — {f.get('upper', f['value']):,.2f}]"
+                )
+            if result.get("selection_notes"):
+                lines.append("")
+                lines.append("Notes: " + "; ".join(result["selection_notes"]))
+            return "\n".join(lines)
+
         historical = (
             db.query(StructuredMetric)
             .filter(
@@ -293,6 +326,7 @@ def calculate_forecast(ticker: str, metric: str, periods: int) -> str:
 
         lines = [
             f"=== Financial Forecast: {ticker} — {metric.upper()} ===",
+            f"Source: trend extrapolation — no fitted model covers '{metric}', so this is a CAGR extension, not a model forecast",
             f"Historical data points: {len(values)} annual periods",
             f"Last actual ({last_period}): {last_val:,.2f}",
             f"Estimated CAGR: {cagr * 100:.1f}%\n",

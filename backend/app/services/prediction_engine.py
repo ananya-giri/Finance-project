@@ -1,10 +1,13 @@
 import uuid
 import json
+import logging
 import numpy as np
 import pandas as pd
 from datetime import datetime, timedelta
 from typing import List, Dict, Any, Optional, Tuple
 from sqlalchemy.orm import Session
+
+logger = logging.getLogger("prediction_engine")
 
 from backend.app.models.structured_metrics import StructuredMetric
 from backend.app.models.company import Company
@@ -144,7 +147,8 @@ class PredictionEngine:
                     "upper": float(row["yhat_upper"])
                 })
 
-            return forecasts, {"rmse": rmse, "mae": mae, "mape": mape}
+            return forecasts, {"rmse": rmse, "mae": mae, "mape": mape,
+                               "holdout_points": 2 if len(df) >= 4 else 0}
         except Exception as e:
             return [], {"rmse": 999999, "mae": 999999, "mape": 999999, "error": str(e)}
 
@@ -192,7 +196,8 @@ class PredictionEngine:
                     "upper": float(conf_int.iloc[i, 1])
                 })
 
-            return forecasts, {"rmse": rmse, "mae": mae, "mape": mape}
+            return forecasts, {"rmse": rmse, "mae": mae, "mape": mape,
+                               "holdout_points": 2 if len(y) >= 4 else 0}
         except Exception as e:
             return [], {"rmse": 999999, "mae": 999999, "mape": 999999, "error": str(e)}
 
@@ -258,7 +263,8 @@ class PredictionEngine:
                 })
                 last_window.append(pred_val)
 
-            return forecasts, {"rmse": rmse, "mae": mae, "mape": mape}
+            return forecasts, {"rmse": rmse, "mae": mae, "mape": mape,
+                               "holdout_points": len(X_test)}
         except Exception as e:
             return [], {"rmse": 999999, "mae": 999999, "mape": 999999, "error": str(e)}
 
@@ -304,7 +310,8 @@ class PredictionEngine:
                     "upper": pred_val * 1.15
                 })
 
-            return forecasts, {"rmse": rmse, "mae": mae, "mape": mape}
+            return forecasts, {"rmse": rmse, "mae": mae, "mape": mape,
+                               "holdout_points": 2 if n >= 4 else 0}
         except Exception as e:
             return [], {"rmse": 999999, "mae": 999999, "mape": 999999, "error": str(e)}
 
@@ -366,17 +373,91 @@ class PredictionEngine:
                 "rmse": round(metrics.get("rmse", 0), 2),
                 "mae": round(metrics.get("mae", 0), 2),
                 "mape": round(metrics.get("mape", 0), 2),
+                "holdout_points": metrics.get("holdout_points", 0),
                 "status": "SUCCESS" if forecasts else "FAILED",
                 "error": metrics.get("error"),
-                "is_best": False
+                "is_best": False,
+                "degenerate": False,
             }
             models_data.append(model_result)
             all_forecasts[model_name] = forecasts
 
-        # Auto-select best model by MAPE (FR-032)
+        # RandomForest profit model (FR-020, trained on 47,692 quarterly
+        # records): for PROFIT + QUARTERLY it is the one-quarter-ahead
+        # profit forecast, shown alongside the time-series models so the
+        # Forecasting Agent and /predictions agree on next-quarter profit.
+        # It is NOT ranked by holdout MAPE — it predicts a growth rate,
+        # not a level, and only forecasts one quarter ahead.
+        ml_profit_forecast = None
+        if forecast_type_upper == "PROFIT" and is_quarterly:
+            try:
+                from backend.app.services.ml_forecast import predict_next_quarter_profit_growth
+                ml_profit_forecast = predict_next_quarter_profit_growth(db, ticker)
+            except Exception as e:
+                logger.warning(f"RandomForest profit forecast unavailable for {ticker}: {e}")
+                ml_profit_forecast = {"available": False, "reason": str(e)}
+            if ml_profit_forecast and ml_profit_forecast.get("available"):
+                growth = ml_profit_forecast["predicted_net_income_growth_pct"] / 100.0
+                last_ni = float(df["y"].iloc[-1])
+                next_ni = last_ni * (1.0 + growth)
+                next_dt = df["ds"].iloc[-1] + pd.DateOffset(months=3)
+                models_data.append({
+                    "model": "RandomForest",
+                    "rmse": None,
+                    "mae": None,
+                    "mape": None,
+                    "holdout_points": 0,
+                    "status": "SUCCESS",
+                    "error": None,
+                    "is_best": False,
+                    "degenerate": False,
+                    "selection_note": "1-quarter model; not ranked by holdout MAPE",
+                })
+                all_forecasts["RandomForest"] = [{
+                    "period": cls._make_quarter_label(next_dt),
+                    "value": next_ni,
+                    "lower": next_ni * 0.85,
+                    "upper": next_ni * 1.15,
+                }]
+
+        # Auto-select best model by MAPE (FR-032), skipping degenerate
+        # forecasts: a model that predicts the same flat value for every
+        # future period while history varies (e.g. an XGBoost trained on
+        # 2 lag samples) must not win on a 1-point holdout MAPE.
+        hist_range = float(df["y"].max() - df["y"].min()) if len(df) else 0.0
+        selection_notes = []
+        for m in models_data:
+            fcasts = all_forecasts.get(m["model"], [])
+            vals = [f["value"] for f in fcasts if f.get("value") is not None]
+            m["degenerate"] = (
+                len(vals) > 1
+                and (max(vals) - min(vals)) < 1e-9 * max(1.0, abs(vals[0]))
+                and hist_range > 0
+            )
+            if m.get("degenerate"):
+                selection_notes.append(
+                    f"{m['model']} excluded from best selection: constant "
+                    f"forecast {vals[0]:,.2f} across {len(vals)} periods "
+                    "while history varies"
+                )
         successful = [m for m in models_data if m["status"] == "SUCCESS"]
-        best_model = min(successful, key=lambda m: m["mape"]) if successful else models_data[0]
+        eligible = [m for m in successful if not m.get("degenerate") and m.get("mape") is not None]
+        if eligible:
+            best_model = min(eligible, key=lambda m: m["mape"])
+        else:
+            ranked = [m for m in successful if m.get("mape") is not None]
+            best_model = min(ranked, key=lambda m: m["mape"]) if ranked else (
+                successful[0] if successful else models_data[0]
+            )
+            selection_notes.append(
+                "No non-degenerate ranked model — best chosen by MAPE anyway; treat with caution"
+            )
         best_model["is_best"] = True
+        if best_model.get("holdout_points", 0) < 2:
+            selection_notes.append(
+                f"Best model {best_model['model']} holdout has only "
+                f"{best_model.get('holdout_points', 0)} point(s) — treat its MAPE as indicative"
+            )
 
         # Store in DB
         run = PredictionRun(
@@ -419,6 +500,8 @@ class PredictionEngine:
             "models": models_data,
             "historical": historical,
             "forecasts": all_forecasts,
+            "ml_profit_forecast": ml_profit_forecast,
+            "selection_notes": selection_notes,
             "status": "COMPLETED"
         }
 
