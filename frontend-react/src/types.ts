@@ -81,19 +81,34 @@ export interface PredictionResult {
   results?: any;
 }
 
+export interface MetricShockItem {
+  baseline: number;
+  delta: number;
+  post_scenario: number;
+  change_pct: number;
+}
+
 export interface ScenarioResult {
-  run_id?: number;
+  run_id: string;
   ticker: string;
   scenario_type: string;
+  scenario_name: string;
   parameters: Record<string, any>;
-  impact_metrics: {
-    revenue_impact_pct?: number;
-    ebitda_impact_pct?: number;
-    cash_flow_impact_pct?: number;
-    net_income_impact_pct?: number;
-    summary?: string;
+  baseline: Record<string, any>;
+  impacts: {
+    revenue: MetricShockItem;
+    ebitda: MetricShockItem;
+    net_profit: MetricShockItem;
+    operating_cash_flow: MetricShockItem;
+    free_cash_flow: MetricShockItem;
+    eps: MetricShockItem;
+    overall_impact_severity: string;
   };
-  narrative_analysis?: string;
+  narrative_analysis: string;
+  risk_mitigations: Array<{ horizon: string; action: string }>;
+  confidence_score: number;
+  created_at: string;
+  status: string;
 }
 
 export interface RecommendationReport {

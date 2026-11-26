@@ -489,6 +489,17 @@ class ScenarioAnalysisEngine:
             scenario_type,
             "The shock transmits through operating leverage: fixed costs cannot flex down immediately, so margins compress more than the top line.",
         )
+        if scenario_type == "CURRENCY_FLUCTUATION" and float(params.get("change_pct", -10.0)) > 0:
+            mechanism = (
+                "The shock is a positive translation effect: foreign sales convert into more dollars as the target currency "
+                "appreciates against the dollar, lifting top-line revenue while domestic fixed costs stay steady — so EBITDA expands faster than revenue."
+            )
+        elif scenario_type == "INTEREST_RATE_CHANGE" and int(params.get("rate_change_bps", 150)) < 0:
+            mechanism = (
+                "The rate cut works through two tailwind channels: lower borrowing costs support discretionary demand, "
+                "lifting top-line revenue, while the floating / short-dated share of corporate debt reprices downward, reducing interest expense."
+            )
+
         # The solvency line must match the size of the shock: a CRITICAL
         # scenario that halves net profit does not leave coverage "within
         # investment-grade safety thresholds".
@@ -498,12 +509,23 @@ class ScenarioAnalysisEngine:
                 f"{net_pct:+.2f}%, interest cover falls and liquidity buffers should be "
                 f"fortified before the next debt maturity."
             )
+        elif net_pct > 0:
+            solvency = (
+                f"Debt service coverage strengthens alongside the {net_pct:+.2f}% net profit lift, "
+                "expanding headroom for debt reduction, capital allocation, and liquidity buffers."
+            )
         else:
             solvency = (
                 "Debt service coverage remains within investment-grade safety thresholds, "
                 "but liquidity buffers should be fortified against persistent multi-quarter "
                 "headwinds."
             )
+
+        cf_direction = (
+            f"expands by **{cf_pct:+.2f}%**, increasing"
+            if cf_pct >= 0
+            else f"contracts by **{cf_pct:+.2f}%**, reducing"
+        )
 
         narrative = (
             f"### Stress-Test Executive Summary: {scenario_desc} for {ticker}\n\n"
@@ -512,7 +534,7 @@ class ScenarioAnalysisEngine:
             f"(${impacts['revenue']['delta']:+,.0f}), an EBITDA impact of "
             f"**{ebitda_pct:+.2f}%** (${impacts['ebitda']['delta']:+,.0f}) and a bottom-line Net Profit shift of **{net_pct:+.2f}%**.\n\n"
             f"**Transmission Mechanism & Margin Sensitivity:**\n"
-            f"{mechanism} Free cash flow generation contracts by **{cf_pct:+.2f}%**, reducing "
+            f"{mechanism} Free cash flow generation {cf_direction} "
             f"the company's buffer for capital expenditures and discretionary share buybacks.\n\n"
             f"**Balance Sheet & Solvency Buffer:**\n"
             f"Diluted EPS shifts by **{eps_pct:+.2f}%** (delta of ${impacts['eps']['delta']:+.2f} per share). {solvency}"
@@ -541,7 +563,7 @@ class ScenarioAnalysisEngine:
         if scenario_type_upper not in SCENARIO_CONFIGS:
             raise ValueError(f"Invalid scenario type '{scenario_type}'. Supported: {list(SCENARIO_CONFIGS.keys())}")
 
-        params = parameters or {}
+        params = dict(parameters) if parameters else {}
         # Apply defaults
         cfg = SCENARIO_CONFIGS[scenario_type_upper]
         for p in cfg["parameters"]:

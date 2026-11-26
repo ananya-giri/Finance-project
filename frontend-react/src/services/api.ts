@@ -84,6 +84,9 @@ export const runScenario = async (payload: {
 export const fetchScenarioHistory = async (ticker: string) =>
   (await api.get(`/api/scenarios/${ticker}`)).data;
 
+export const fetchScenarioDetail = async (runId: string) =>
+  (await api.get(`/api/scenarios/run/${runId}`)).data;
+
 export const generateRecommendations = async (payload: {
   ticker: string;
   focus_areas?: string[];
