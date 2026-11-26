@@ -51,6 +51,19 @@ MODEL_INFO = {
     ),
 }
 
+# Training ranges for the three macro inputs, measured on the training file
+# (Financial_Performance_Final_ML_Ready.xlsx, 47,692 rows, 2020-Q2 to
+# 2025-Q4). A live input outside its range means the model is extrapolating
+# — it is flagged on the prediction so the number is never read as a
+# confident forecast. (Verified 2026-11-26: the S&P 500 input 7,722.6 is
+# above the training max 5,907, which is part of why the AAPL forecast is
+# a rough direction, not a precise number.)
+TRAINING_MACRO_RANGES = {
+    "Inflation Rate (%)": (1.045, 8.583),
+    "Interest Rate (%)": (0.07, 5.33),
+    "Share market index": (3320.0, 5907.0),
+}
+
 # Exact training column names — the saved model expects these.
 NUMERIC_FEATURES = [
     "Inflation Rate (%)", "Interest Rate (%)", "Share market index",
@@ -314,6 +327,13 @@ def predict_next_quarter_profit_growth(db, ticker: str) -> Dict[str, Any]:
             logger.warning("[ML] Prediction failed for %s: %s", ticker, exc)
             return {"available": False, "reason": f"prediction failed: {exc}"}
 
+        # Flag macro inputs outside the training range (extrapolation).
+        out_of_range = []
+        for name, (lo, hi) in TRAINING_MACRO_RANGES.items():
+            value = features.get(name)
+            if value is not None and not (lo <= value <= hi):
+                out_of_range.append(f"{name} {value} (training range {lo}–{hi})")
+
         return {
             "available": True,
             "ticker": ticker,
@@ -321,6 +341,13 @@ def predict_next_quarter_profit_growth(db, ticker: str) -> Dict[str, Any]:
             "predicts_quarter": _next_quarter(fiscal_period),
             "predicted_net_income_growth_pct": round(prediction * 100.0, 2),
             "direction": "up" if prediction > 0 else "down",
+            # The prediction's own error bar, in the same units as the
+            # prediction (percentage points): the model's test MAE was 1.478
+            # on the capped growth target, i.e. ±147.8 points. The number is
+            # a rough direction, never a precise forecast.
+            "error_bar_pct_points": round(MODEL_INFO["test_average_error"] * 100.0, 1),
+            "confidence": "low",
+            "inputs_out_of_training_range": out_of_range,
             "inputs_from_database": from_db,
             "inputs_filled_in": filled_in,
             "inputs_total": len(FEATURE_COLUMNS),

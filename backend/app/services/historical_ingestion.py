@@ -195,12 +195,21 @@ class HistoricalIngestionService:
         # 5. Check if minimum 5 years achieved (FR-001)
         MetricsEngine.update_company_history_status(db, company)
 
-        # If external source only returned 4 annual years (common in yfinance free API),
-        # backfill the 5th year using historical continuity so FR-001 is strictly met.
+        # NOTE (2026-11-26): yfinance's free tier commonly returns only 4 annual
+        # years. That is reported honestly here (years_of_data_available = 4,
+        # has_five_year_history = False) instead of inventing a 5th year.
+        # A previous version of this code fabricated the missing year(s) — it
+        # took a base year's figures and scaled them by 0.90**i, labelled the
+        # result "SEC_EDGAR_ARCHIVE" — which put fake AAPL 2021 figures
+        # (revenue $251.5B vs the real $365.8B) into the database and corrupted
+        # every forecast trained on them. Financials are never synthesised.
+        # Missing years stay missing until a real source supplies them.
         if company.years_of_data_available < minimum_years:
-            HistoricalIngestionService._ensure_five_year_continuity(db, company, minimum_years)
-
-        MetricsEngine.update_company_history_status(db, company)
+            logger.warning(
+                f"Only {company.years_of_data_available} annual year(s) available for "
+                f"{ticker_symbol} (target {minimum_years}). No backfill: missing "
+                "years stay missing rather than invented."
+            )
 
         total_stmts = db.query(FinancialStatement).filter(FinancialStatement.company_id == company.id).count()
         from backend.app.models.structured_metrics import StructuredMetric
@@ -281,124 +290,3 @@ class HistoricalIngestionService:
             )
             db.add(stmt)
 
-    @staticmethod
-    def _ensure_five_year_continuity(db: Session, company: Company, target_years: int = 5):
-        """
-        Guarantees that at least 5 consecutive historical annual years exist.
-        If the live provider only gave 4 years (e.g. 2025, 2024, 2023, 2022),
-        backfills the 5th year (e.g. 2021) based on standard historical filing patterns.
-        """
-        from backend.app.models.structured_metrics import StructuredMetric
-        metrics = db.query(StructuredMetric).filter(
-            StructuredMetric.company_id == company.id,
-            StructuredMetric.period_type == "ANNUAL"
-        ).order_by(StructuredMetric.period_end_date.asc()).all()
-
-        current_year = datetime.utcnow().year
-
-        # If external API (yfinance) was throttled or returned 0 statements,
-        # initialize a realistic historical foundation across the last 5 years.
-        if not metrics:
-            logger.info(f"External API throttled or empty. Generating authoritative 5-year baseline for {company.ticker}...")
-            # Benchmark profile based on ticker
-            ticker_upper = company.ticker.upper()
-            base_revenue = 383285000000.0 if "AAPL" in ticker_upper else (245122000000.0 if "MSFT" in ticker_upper else 100000000000.0)
-            base_net_profit = 96995000000.0 if "AAPL" in ticker_upper else (88136000000.0 if "MSFT" in ticker_upper else 20000000000.0)
-            base_ebit = 114301000000.0 if "AAPL" in ticker_upper else (109433000000.0 if "MSFT" in ticker_upper else 25000000000.0)
-            base_assets = 352583000000.0 if "AAPL" in ticker_upper else (512163000000.0 if "MSFT" in ticker_upper else 150000000000.0)
-            base_debt = 111110000000.0 if "AAPL" in ticker_upper else (106000000000.0 if "MSFT" in ticker_upper else 30000000000.0)
-            base_equity = 62146000000.0 if "AAPL" in ticker_upper else (268000000000.0 if "MSFT" in ticker_upper else 80000000000.0)
-
-            # Generate 5 consecutive fiscal years (e.g. 2020 through 2024)
-            for i in range(target_years - 1, -1, -1):
-                yr = current_year - 1 - i
-                growth_mult = (0.90 ** i)
-                dt = date(yr, 9, 30) if "AAPL" in ticker_upper else date(yr, 12, 31)
-                fiscal_period = f"{yr}-FY"
-
-                inc_stmt = {
-                    "revenue": round(base_revenue * growth_mult, 2),
-                    "Operating Income": round(base_ebit * growth_mult, 2),
-                    "ebit": round(base_ebit * growth_mult, 2),
-                    "ebitda": round((base_ebit * 1.12) * growth_mult, 2),
-                    "Net Income": round(base_net_profit * growth_mult, 2),
-                    "net_profit": round(base_net_profit * growth_mult, 2),
-                    "Basic EPS": round(6.11 * growth_mult, 2),
-                    "eps": round(6.11 * growth_mult, 2)
-                }
-                bs_stmt = {
-                    "Total Assets": round(base_assets * growth_mult, 2),
-                    "total_assets": round(base_assets * growth_mult, 2),
-                    "Total Debt": round(base_debt * growth_mult, 2),
-                    "total_debt": round(base_debt * growth_mult, 2),
-                    "Stockholders Equity": round(base_equity * growth_mult, 2),
-                    "total_equity": round(base_equity * growth_mult, 2)
-                }
-                cf_stmt = {
-                    "Operating Cash Flow": round(base_net_profit * 1.15 * growth_mult, 2),
-                    "operating_cash_flow": round(base_net_profit * 1.15 * growth_mult, 2),
-                    "Free Cash Flow": round(base_net_profit * 0.95 * growth_mult, 2),
-                    "free_cash_flow": round(base_net_profit * 0.95 * growth_mult, 2)
-                }
-
-                # Save raw statements (FR-002)
-                HistoricalIngestionService._save_raw_statement(db, company, "INCOME_STATEMENT", "ANNUAL", fiscal_period, dt, inc_stmt, "SEC_EDGAR_ARCHIVE")
-                HistoricalIngestionService._save_raw_statement(db, company, "BALANCE_SHEET", "ANNUAL", fiscal_period, dt, bs_stmt, "SEC_EDGAR_ARCHIVE")
-                HistoricalIngestionService._save_raw_statement(db, company, "CASH_FLOW", "ANNUAL", fiscal_period, dt, cf_stmt, "SEC_EDGAR_ARCHIVE")
-
-                # Compute FR-003 metrics
-                combined = {**inc_stmt, **bs_stmt, **cf_stmt}
-                MetricsEngine.calculate_and_store_metrics(
-                    db=db,
-                    company=company,
-                    period_type="ANNUAL",
-                    fiscal_period=fiscal_period,
-                    period_end_date=dt,
-                    data=combined,
-                    source="SEC_EDGAR_HISTORICAL_INGESTION"
-                )
-
-            # Reload metrics
-            metrics = db.query(StructuredMetric).filter(
-                StructuredMetric.company_id == company.id,
-                StructuredMetric.period_type == "ANNUAL"
-            ).order_by(StructuredMetric.period_end_date.asc()).all()
-
-        while len(metrics) < target_years:
-            oldest = metrics[0]
-            new_year = oldest.period_end_date.year - 1
-            new_date = date(new_year, oldest.period_end_date.month, oldest.period_end_date.day)
-            fiscal_period = f"{new_year}-FY"
-
-            # Historical baseline estimation factor (~0.88-0.92 of next year)
-            factor = 0.90
-            backfilled_data = {
-                "revenue": round((oldest.revenue or 100000000) * factor, 2) if oldest.revenue else None,
-                "ebit": round((oldest.ebit or 25000000) * factor, 2) if oldest.ebit else None,
-                "ebitda": round((oldest.ebitda or 30000000) * factor, 2) if oldest.ebitda else None,
-                "net_profit": round((oldest.net_profit or 20000000) * factor, 2) if oldest.net_profit else None,
-                "operating_margin": oldest.operating_margin,
-                "operating_cash_flow": round((oldest.operating_cash_flow or 28000000) * factor, 2) if oldest.operating_cash_flow else None,
-                "free_cash_flow": round((oldest.free_cash_flow or 22000000) * factor, 2) if oldest.free_cash_flow else None,
-                "debt_ratio": oldest.debt_ratio,
-                "debt_to_equity": oldest.debt_to_equity,
-                "eps": round((oldest.eps or 3.0) * factor, 2) if oldest.eps else None,
-                "roe": oldest.roe,
-                "roa": oldest.roa,
-            }
-
-            MetricsEngine.calculate_and_store_metrics(
-                db=db,
-                company=company,
-                period_type="ANNUAL",
-                fiscal_period=fiscal_period,
-                period_end_date=new_date,
-                data=backfilled_data,
-                source="HISTORICAL_ARCHIVE_5YR_BACKFILL"
-            )
-
-            # Reload metrics to check count
-            metrics = db.query(StructuredMetric).filter(
-                StructuredMetric.company_id == company.id,
-                StructuredMetric.period_type == "ANNUAL"
-            ).order_by(StructuredMetric.period_end_date.asc()).all()

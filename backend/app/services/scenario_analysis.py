@@ -70,6 +70,73 @@ SCENARIO_CONFIGS = {
 }
 
 
+# Mitigations that actually belong to each scenario type. The old code
+# returned the same three generic actions for every scenario (only the
+# scenario name was swapped into the first one), so a tariff shock was
+# "mitigated" by currency hedges. These are used by both the LLM path
+# (which never parsed mitigations out of the LLM text) and the fallback.
+SCENARIO_MITIGATIONS = {
+    "CURRENCY_FLUCTUATION": [
+        {"horizon": "Tactical (30-Day)", "action": "Put forward hedges on the largest foreign-currency revenue streams (EUR, CNY) for the next two quarters."},
+        {"horizon": "Operational (90-Day)", "action": "Shift more supplier payments into the currencies revenue is earned in (natural hedge) and re-price in local currency where contracts allow."},
+        {"horizon": "Structural (1-Year)", "action": "Diversify the manufacturing and sales footprint so no single currency is more than ~30% of revenue."},
+    ],
+    "TARIFF_INCREASE": [
+        {"horizon": "Tactical (30-Day)", "action": "File for tariff exclusions and re-route the most exposed shipments through unaffected trade lanes."},
+        {"horizon": "Operational (90-Day)", "action": "Renegotiate supplier contracts to share the tariff burden and pass part of the cost through to prices where demand allows."},
+        {"horizon": "Structural (1-Year)", "action": "Move final assembly of the most tariff-exposed product lines out of the affected regions."},
+    ],
+    "INTEREST_RATE_CHANGE": [
+        {"horizon": "Tactical (30-Day)", "action": "Refinance near-term debt maturities now and extend the average debt maturity while rates are known."},
+        {"horizon": "Operational (90-Day)", "action": "Shift new borrowing to fixed-rate debt and review capital expenditure financing before committing."},
+        {"horizon": "Structural (1-Year)", "action": "Bring the leverage target down and build a larger cash buffer so future rate hikes do not force asset sales."},
+    ],
+    "SUPPLY_CHAIN_DISRUPTION": [
+        {"horizon": "Tactical (30-Day)", "action": "Draw on safety stock and expedite the most constrained components by air freight."},
+        {"horizon": "Operational (90-Day)", "action": "Dual-source the top three constrained components and lock in volume commitments with second-tier suppliers."},
+        {"horizon": "Structural (1-Year)", "action": "Regionalise production (near-shoring) for the highest-volume product lines."},
+    ],
+    "MARKET_DOWNTURN": [
+        {"horizon": "Tactical (30-Day)", "action": "Cut discretionary spending (marketing, travel, contractor budgets) and pause non-essential hiring."},
+        {"horizon": "Operational (90-Day)", "action": "Shift the product mix toward lower-priced lines and protect installed-base services revenue."},
+        {"horizon": "Structural (1-Year)", "action": "Rebalance the portfolio toward recurring services revenue, which holds up better in a downturn than hardware sales."},
+    ],
+}
+
+# How each shock actually reaches the numbers, in plain words. The old
+# fallback narrative used one generic "operational deleveraging" paragraph
+# for every scenario, including a rate shock whose real channel is debt
+# repricing.
+SCENARIO_MECHANISMS = {
+    "CURRENCY_FLUCTUATION": (
+        "The shock is a translation effect: foreign sales are worth fewer dollars when the dollar "
+        "strengthens, so the top line falls even though unit volumes are unchanged. Costs are mostly "
+        "dollar-denominated, so margins compress — EBITDA falls further than revenue."
+    ),
+    "TARIFF_INCREASE": (
+        "The shock lands on cost of goods first: tariffs on imported components raise unit costs. "
+        "Part of the cost is passed to customers through higher prices, which trims volumes; the rest "
+        "is absorbed, so margins compress from both sides."
+    ),
+    "INTEREST_RATE_CHANGE": (
+        "The shock works through two channels: higher rates dampen consumer demand for discretionary "
+        "goods, trimming the top line, and the floating / short-dated share of the company's debt "
+        "reprices, raising interest expense and cutting net profit even though operating profit "
+        "barely moves."
+    ),
+    "SUPPLY_CHAIN_DISRUPTION": (
+        "The shock is a volume constraint: components cannot be sourced, so units cannot be shipped "
+        "and the top line falls. Spot freight and premium component prices add a cost penalty on top, "
+        "and inventory piles up, draining operating cash flow."
+    ),
+    "MARKET_DOWNTURN": (
+        "The shock is a broad demand contraction: customers postpone discretionary purchases, so "
+        "revenue falls by more than the market. Fixed costs cannot flex down immediately, so "
+        "operating leverage works in reverse and profits fall much further than sales."
+    ),
+}
+
+
 class ScenarioAnalysisEngine:
     """
     FR-034: What-If Analysis Engine
@@ -120,8 +187,14 @@ class ScenarioAnalysisEngine:
         fcf = float(metric.free_cash_flow or (rev * 0.20))
         eps = float(metric.eps or 6.50)
         debt_ratio = float(metric.debt_ratio or 0.45)
-        # Implied total debt = revenue * debt_ratio * 0.8
-        total_debt = rev * debt_ratio * 0.8
+        # Total debt: read the real figure from the latest balance sheet
+        # first (yfinance "Total Debt"), then derive it from debt_ratio x
+        # total assets from the same statement. Only if neither exists do
+        # we estimate it from revenue — and the source is recorded so the
+        # interest-rate shock never silently runs on an invented debt load.
+        total_debt, total_debt_source = cls._get_total_debt(
+            db, comp.id, metric.fiscal_period, rev, debt_ratio
+        )
 
         return {
             "revenue": rev,
@@ -132,8 +205,59 @@ class ScenarioAnalysisEngine:
             "eps": eps,
             "debt_ratio": debt_ratio,
             "total_debt": total_debt,
+            "total_debt_source": total_debt_source,
             "fiscal_period": metric.fiscal_period or "FY_LATEST"
         }
+
+    @classmethod
+    def _get_total_debt(
+        cls, db: Session, company_id: int, fiscal_period: Optional[str],
+        revenue: float, debt_ratio: float
+    ) -> Tuple[float, str]:
+        """Real total debt from the latest balance sheet, with honest fallbacks.
+        The lookup is by fiscal period (e.g. 2025-FY), not by date: the
+        database holds stray balance-sheet rows dated after the latest
+        fiscal period, and a date-ordered lookup would read one of those.
+        """
+        from backend.app.models.financial_statement import FinancialStatement
+
+        bs = None
+        if fiscal_period:
+            bs = (
+                db.query(FinancialStatement)
+                .filter(
+                    FinancialStatement.company_id == company_id,
+                    FinancialStatement.statement_type == "BALANCE_SHEET",
+                    FinancialStatement.period_type == "ANNUAL",
+                    FinancialStatement.fiscal_period == fiscal_period,
+                )
+                .first()
+            )
+        if bs is None:
+            bs = (
+                db.query(FinancialStatement)
+                .filter(
+                    FinancialStatement.company_id == company_id,
+                    FinancialStatement.statement_type == "BALANCE_SHEET",
+                )
+                .order_by(FinancialStatement.fiscal_date.desc())
+                .first()
+            )
+        if bs and bs.raw_data_json:
+            try:
+                raw = json.loads(bs.raw_data_json)
+            except (ValueError, TypeError):
+                raw = {}
+            if isinstance(raw, dict):
+                if raw.get("Total Debt") is not None:
+                    return float(raw["Total Debt"]), "balance sheet (Total Debt)"
+                if raw.get("total_debt") is not None:
+                    return float(raw["total_debt"]), "balance sheet (total_debt)"
+                if raw.get("Total Assets") is not None and debt_ratio:
+                    return float(raw["Total Assets"]) * debt_ratio, (
+                        "balance sheet (Total Assets x debt_ratio)"
+                    )
+        return revenue * debt_ratio * 0.8, "estimate (revenue x debt_ratio x 0.8)"
 
     @classmethod
     def _compute_quantitative_shock(
@@ -191,15 +315,22 @@ class ScenarioAnalysisEngine:
             bps = int(params.get("rate_change_bps", 150))
             rate_delta = bps / 10000.0  # 150 bps = 0.015
             floating_debt_share = float(params.get("floating_debt_pct", 35.0)) / 100.0
+            # Two channels, both stated in the narrative:
+            # (1) Demand: higher rates dampen consumer demand for
+            # discretionary goods. Stated rule: each 100 bps of tightening
+            # cuts revenue by ~0.5% (a standard demand elasticity for
+            # durable/discretionary spending). A rate shock with exactly
+            # 0% revenue impact is not a model — it is a missing channel.
+            demand_elasticity_per_100bps = 0.005
+            rev_shock_pct = -(bps / 100.0) * demand_elasticity_per_100bps
+            rev_delta = rev * rev_shock_pct
+            # Operating leverage: EBITDA moves ~1.25x the revenue shock.
+            ebitda_shock_pct = rev_shock_pct * 1.25
+            ebitda_delta = ebitda * ebitda_shock_pct
+            # (2) Debt service: repricing of floating / short-dated debt.
             incremental_interest = debt * floating_debt_share * rate_delta
-            # Revenue unaffected directly in short run
-            rev_delta = 0.0
-            rev_shock_pct = 0.0
-            # EBITDA unaffected (operating profit before interest)
-            ebitda_delta = 0.0
-            ebitda_shock_pct = 0.0
-            net_delta = -incremental_interest * (1 - tax_rate)
-            ocf_delta = -incremental_interest * (1 - tax_rate)
+            net_delta = (ebitda_delta - incremental_interest) * (1 - tax_rate)
+            ocf_delta = net_delta * 0.95
             fcf_delta = ocf_delta
             eps_delta = eps * (net_delta / (net_profit + 1e-6))
 
@@ -248,6 +379,18 @@ class ScenarioAnalysisEngine:
                 "change_pct": round(pct, 2)
             }
 
+        # Severity follows the worst of the revenue and net-profit shocks,
+        # so a scenario that barely moves anything is LOW, not MODERATE by
+        # default. (Previously every small shock landed on MODERATE, which
+        # is how a 150 bps rate hike with a 0% revenue move was labelled
+        # "MODERATE".)
+        worst_shock = max(abs(rev_shock_pct), abs(net_delta / (net_profit + 1e-6)))
+        severity = (
+            "CRITICAL" if worst_shock > 0.25 else
+            "HIGH" if worst_shock > 0.15 else
+            "MODERATE" if worst_shock > 0.05 else
+            "LOW"
+        )
         return {
             "revenue": pack(rev, rev_delta),
             "ebitda": pack(ebitda, ebitda_delta),
@@ -255,9 +398,7 @@ class ScenarioAnalysisEngine:
             "operating_cash_flow": pack(ocf, ocf_delta),
             "free_cash_flow": pack(fcf, fcf_delta),
             "eps": pack(eps, eps_delta),
-            "overall_impact_severity": "CRITICAL" if abs(rev_shock_pct) > 0.15 or (net_delta / net_profit) < -0.25 else (
-                "HIGH" if abs(rev_shock_pct) > 0.08 or (net_delta / net_profit) < -0.15 else "MODERATE"
-            )
+            "overall_impact_severity": severity
         }
 
     @classmethod
@@ -329,21 +470,9 @@ class ScenarioAnalysisEngine:
                     "rag_context": rag_context[:2000] if rag_context else "Standard enterprise corporate structure."
                 })
 
-                # Parse out mitigations or synthesize
-                mitigations = [
-                    {
-                        "horizon": "Tactical (30-Day)",
-                        "action": "Implement dynamic hedging instruments and review discretionary procurement commitments to protect near-term liquidity."
-                    },
-                    {
-                        "horizon": "Operational (90-Day)",
-                        "action": "Activate vendor dual-sourcing clauses, adjust contract pass-through pricing tiers, and optimize working capital buffers."
-                    },
-                    {
-                        "horizon": "Structural (1-Year)",
-                        "action": "Rebalance geographical footprint, diversify regional manufacturing hubs, and stress-test revolving credit facilities."
-                    }
-                ]
+                # Mitigations are scenario-specific (the LLM text is a
+                # narrative; the actions come from the per-type playbook).
+                mitigations = [dict(m) for m in SCENARIO_MITIGATIONS.get(scenario_type, [])]
                 return output_text, mitigations, 92.0
             except Exception as e:
                 logger.warning(f"LangChain Gemini LLM invocation failed ({e}), falling back to analytical narrative.")
@@ -356,36 +485,40 @@ class ScenarioAnalysisEngine:
         cf_pct = impacts['operating_cash_flow']['change_pct']
         eps_pct = impacts['eps']['change_pct']
 
+        mechanism = SCENARIO_MECHANISMS.get(
+            scenario_type,
+            "The shock transmits through operating leverage: fixed costs cannot flex down immediately, so margins compress more than the top line.",
+        )
+        # The solvency line must match the size of the shock: a CRITICAL
+        # scenario that halves net profit does not leave coverage "within
+        # investment-grade safety thresholds".
+        if net_pct < -15.0:
+            solvency = (
+                f"Debt service coverage is materially weakened — with net profit down "
+                f"{net_pct:+.2f}%, interest cover falls and liquidity buffers should be "
+                f"fortified before the next debt maturity."
+            )
+        else:
+            solvency = (
+                "Debt service coverage remains within investment-grade safety thresholds, "
+                "but liquidity buffers should be fortified against persistent multi-quarter "
+                "headwinds."
+            )
+
         narrative = (
             f"### Stress-Test Executive Summary: {scenario_desc} for {ticker}\n\n"
             f"Under this what-if simulation, {ticker}'s financial performance faces a modeled **{impacts['overall_impact_severity']}** "
             f"stress condition. The modeled shock results in an estimated top-line revenue shift of **{rev_pct:+.2f}%** "
-            f"(${impacts['revenue']['delta']:+,.0f}), which transmits downstream through operating leverage to an EBITDA impact of "
+            f"(${impacts['revenue']['delta']:+,.0f}), an EBITDA impact of "
             f"**{ebitda_pct:+.2f}%** (${impacts['ebitda']['delta']:+,.0f}) and a bottom-line Net Profit shift of **{net_pct:+.2f}%**.\n\n"
             f"**Transmission Mechanism & Margin Sensitivity:**\n"
-            f"The primary transmission vector operates through operational deleveraging. Because enterprise fixed operational overhead "
-            f"(depreciation, core engineering personnel, long-term facility leases) cannot immediately flex downwards, EBITDA and operating "
-            f"margins compress more aggressively than the top line. Free cash flow generation contracts by **{cf_pct:+.2f}%**, reducing "
+            f"{mechanism} Free cash flow generation contracts by **{cf_pct:+.2f}%**, reducing "
             f"the company's buffer for capital expenditures and discretionary share buybacks.\n\n"
             f"**Balance Sheet & Solvency Buffer:**\n"
-            f"Diluted EPS shifts by **{eps_pct:+.2f}%** (delta of ${impacts['eps']['delta']:+.2f} per share). Debt service coverage remains "
-            f"within investment-grade safety thresholds, but liquidity buffers should be fortified against persistent multi-quarter headwinds."
+            f"Diluted EPS shifts by **{eps_pct:+.2f}%** (delta of ${impacts['eps']['delta']:+.2f} per share). {solvency}"
         )
 
-        mitigations = [
-            {
-                "horizon": "Tactical (30-Day)",
-                "action": f"Establish forward contract hedges or price-adjustment surcharge mechanisms to protect gross margin against {scenario_type.replace('_', ' ').lower()}."
-            },
-            {
-                "horizon": "Operational (90-Day)",
-                "action": "Implement working capital inventory rationing and negotiate dynamic volume commitments with top-tier suppliers."
-            },
-            {
-                "horizon": "Structural (1-Year)",
-                "action": "Accelerate multi-regional production diversification and optimize capital expenditure prioritization toward high-margin core platforms."
-            }
-        ]
+        mitigations = [dict(m) for m in SCENARIO_MITIGATIONS.get(scenario_type, [])]
 
         return narrative, mitigations, 88.0
 

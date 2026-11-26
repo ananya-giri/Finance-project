@@ -100,8 +100,17 @@ class ModelPerformance(BaseModel):
     status: str
     is_best: Optional[bool] = False
     holdout_points: Optional[int] = None
+    # How many samples the model's MAPE was trained on (evidence bar for
+    # "best": >= 3 training samples and >= 2 holdout points). Without this
+    # the API silently drops the field and the frontend cannot show why a
+    # model was not eligible to win.
+    training_samples: Optional[int] = None
     degenerate: Optional[bool] = False
     selection_note: Optional[str] = None
+    # RandomForest only: the model's average error in the same units as its
+    # prediction (percentage points), so the frontend can show the error
+    # bar next to the number instead of a bare -46.43%.
+    error_bar_pct_points: Optional[float] = None
 
 class PredictionRunResponse(BaseModel):
     run_id: str

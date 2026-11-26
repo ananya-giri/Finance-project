@@ -50,6 +50,11 @@ sentence-transformers==3.3.0
 
 # ML Forecasting (FR-028 to FR-033)
 prophet==1.1.6
+# cmdstanpy must stay at 1.2.5: newer versions (1.3+) strictly validate the
+# CmdStan path and reject Prophet 1.1.6's bundled CmdStan, so every Prophet
+# fit fails with "'Prophet' object has no attribute 'stan_backend'" and the
+# engine reports Prophet as FAILED on every run. Verified 2026-11-26.
+cmdstanpy==1.2.5
 statsmodels==0.14.4
 scikit-learn==1.5.2
 xgboost==2.1.2

@@ -106,9 +106,17 @@ class PredictionEngine:
     def _run_prophet(df: pd.DataFrame, future_periods: int, is_quarterly: bool = False) -> Tuple[List[Dict], Dict]:
         """Run Prophet model and return forecasts + metrics.
         FR-030: When is_quarterly=True, returns 4 future quarters with proper 'Q1 YYYY' labels.
+        If the Prophet library is not installed in this environment the model
+        is reported UNAVAILABLE (mape None) instead of a fake FAILED row
+        with MAPE 999999 — a missing library is not a measured error.
         """
         try:
             from prophet import Prophet
+        except ImportError:
+            return [], {"rmse": None, "mae": None, "mape": None,
+                        "error": "Prophet library is not installed in this environment",
+                        "unavailable": True, "holdout_points": 0, "training_samples": 0}
+        try:
             model = Prophet(yearly_seasonality=True, weekly_seasonality=False, daily_seasonality=False, interval_width=0.95)
             train_df = df[["ds", "y"]].copy()
             model.fit(train_df)
@@ -148,25 +156,38 @@ class PredictionEngine:
                 })
 
             return forecasts, {"rmse": rmse, "mae": mae, "mape": mape,
-                               "holdout_points": 2 if len(df) >= 4 else 0}
+                               "holdout_points": 2 if len(df) >= 4 else 0,
+                               "training_samples": len(df) - 2 if len(df) >= 4 else len(df)}
         except Exception as e:
-            return [], {"rmse": 999999, "mae": 999999, "mape": 999999, "error": str(e)}
+            return [], {"rmse": None, "mae": None, "mape": None, "error": str(e),
+                        "holdout_points": 0, "training_samples": 0}
 
     @staticmethod
     def _run_arima(df: pd.DataFrame, future_periods: int, is_quarterly: bool = False) -> Tuple[List[Dict], Dict]:
-        """Run ARIMA model."""
+        """Run ARIMA model.
+        If statsmodels is not installed the model is reported UNAVAILABLE
+        (mape None) instead of a fake FAILED row with MAPE 999999.
+        """
         try:
             from statsmodels.tsa.arima.model import ARIMA
+        except ImportError:
+            return [], {"rmse": None, "mae": None, "mape": None,
+                        "error": "statsmodels is not installed in this environment",
+                        "unavailable": True, "holdout_points": 0, "training_samples": 0}
+        try:
             y = df["y"].values
 
             # Fit ARIMA(1,1,1)
             model = ARIMA(y, order=(1, 1, 1))
             fitted = model.fit()
 
-            # Forecast
+            # Forecast. statsmodels >= 0.14 returns plain ndarrays (not
+            # Series/DataFrames) from get_forecast(), so index with [i],
+            # not .iloc[i] — the old .iloc call raised AttributeError and
+            # made ARIMA fail on every run.
             forecast_obj = fitted.get_forecast(steps=future_periods)
-            forecast_result = forecast_obj.predicted_mean
-            conf_int = forecast_obj.conf_int()
+            forecast_result = np.asarray(forecast_obj.predicted_mean)
+            conf_int = np.asarray(forecast_obj.conf_int())
 
             # Metrics via holdout
             if len(y) >= 4:
@@ -191,15 +212,17 @@ class PredictionEngine:
                     period_label = str(last_dt.year + i + 1)
                 forecasts.append({
                     "period": period_label,
-                    "value": float(forecast_result.iloc[i]),
-                    "lower": float(conf_int.iloc[i, 0]),
-                    "upper": float(conf_int.iloc[i, 1])
+                    "value": float(forecast_result[i]),
+                    "lower": float(conf_int[i, 0]),
+                    "upper": float(conf_int[i, 1])
                 })
 
             return forecasts, {"rmse": rmse, "mae": mae, "mape": mape,
-                               "holdout_points": 2 if len(y) >= 4 else 0}
+                               "holdout_points": 2 if len(y) >= 4 else 0,
+                               "training_samples": len(y) - 2 if len(y) >= 4 else len(y)}
         except Exception as e:
-            return [], {"rmse": 999999, "mae": 999999, "mape": 999999, "error": str(e)}
+            return [], {"rmse": None, "mae": None, "mape": None, "error": str(e),
+                        "holdout_points": 0, "training_samples": 0}
 
     @staticmethod
     def _run_xgboost(df: pd.DataFrame, future_periods: int, is_quarterly: bool = False) -> Tuple[List[Dict], Dict]:
@@ -224,7 +247,9 @@ class PredictionEngine:
             X, Y = np.array(X), np.array(Y)
 
             if len(X) < 2:
-                return [], {"rmse": 999999, "mae": 999999, "mape": 999999, "error": "insufficient data"}
+                return [], {"rmse": None, "mae": None, "mape": None,
+                            "error": "insufficient data: lag features need at least 2 rows",
+                            "holdout_points": 0, "training_samples": 0}
 
             # Holdout split
             split = max(1, len(X) - 2)
@@ -264,9 +289,11 @@ class PredictionEngine:
                 last_window.append(pred_val)
 
             return forecasts, {"rmse": rmse, "mae": mae, "mape": mape,
-                               "holdout_points": len(X_test)}
+                               "holdout_points": len(X_test),
+                               "training_samples": len(X_train)}
         except Exception as e:
-            return [], {"rmse": 999999, "mae": 999999, "mape": 999999, "error": str(e)}
+            return [], {"rmse": None, "mae": None, "mape": None, "error": str(e),
+                        "holdout_points": 0, "training_samples": 0}
 
     @staticmethod
     def _run_linear(df: pd.DataFrame, future_periods: int, is_quarterly: bool = False) -> Tuple[List[Dict], Dict]:
@@ -311,9 +338,11 @@ class PredictionEngine:
                 })
 
             return forecasts, {"rmse": rmse, "mae": mae, "mape": mape,
-                               "holdout_points": 2 if n >= 4 else 0}
+                               "holdout_points": 2 if n >= 4 else 0,
+                               "training_samples": n - 2 if n >= 4 else n}
         except Exception as e:
-            return [], {"rmse": 999999, "mae": 999999, "mape": 999999, "error": str(e)}
+            return [], {"rmse": None, "mae": None, "mape": None, "error": str(e),
+                        "holdout_points": 0, "training_samples": 0}
 
     @classmethod
     def run_prediction(cls, db: Session, ticker: str, forecast_type: str, horizon: str) -> Dict[str, Any]:
@@ -368,13 +397,23 @@ class PredictionEngine:
             ("Linear", cls._run_linear)
         ]:
             forecasts, metrics = run_fn(df, future_periods, is_quarterly)
+            # A model whose library is missing is UNAVAILABLE, not FAILED,
+            # and its error metrics stay None — a missing library is not a
+            # measured 999999% error.
+            status = (
+                "UNAVAILABLE" if metrics.get("unavailable")
+                else ("SUCCESS" if forecasts else "FAILED")
+            )
+            def _num(v):
+                return round(v, 2) if isinstance(v, (int, float)) else None
             model_result = {
                 "model": model_name,
-                "rmse": round(metrics.get("rmse", 0), 2),
-                "mae": round(metrics.get("mae", 0), 2),
-                "mape": round(metrics.get("mape", 0), 2),
+                "rmse": _num(metrics.get("rmse")),
+                "mae": _num(metrics.get("mae")),
+                "mape": _num(metrics.get("mape")),
                 "holdout_points": metrics.get("holdout_points", 0),
-                "status": "SUCCESS" if forecasts else "FAILED",
+                "training_samples": metrics.get("training_samples", 0),
+                "status": status,
                 "error": metrics.get("error"),
                 "is_best": False,
                 "degenerate": False,
@@ -401,17 +440,24 @@ class PredictionEngine:
                 last_ni = float(df["y"].iloc[-1])
                 next_ni = last_ni * (1.0 + growth)
                 next_dt = df["ds"].iloc[-1] + pd.DateOffset(months=3)
+                err_bar = ml_profit_forecast.get("error_bar_pct_points")
                 models_data.append({
                     "model": "RandomForest",
                     "rmse": None,
                     "mae": None,
                     "mape": None,
                     "holdout_points": 0,
+                    "training_samples": 0,
                     "status": "SUCCESS",
                     "error": None,
                     "is_best": False,
                     "degenerate": False,
-                    "selection_note": "1-quarter model; not ranked by holdout MAPE",
+                    "error_bar_pct_points": err_bar,
+                    "selection_note": (
+                        "1-quarter model; not ranked by holdout MAPE. "
+                        f"Average error ±{err_bar} points — a rough direction, "
+                        "not a precise number"
+                    ),
                 })
                 all_forecasts["RandomForest"] = [{
                     "period": cls._make_quarter_label(next_dt),
@@ -441,7 +487,24 @@ class PredictionEngine:
                     "while history varies"
                 )
         successful = [m for m in models_data if m["status"] == "SUCCESS"]
-        eligible = [m for m in successful if not m.get("degenerate") and m.get("mape") is not None]
+        # A model may only win "best" when its MAPE was actually measured on
+        # enough evidence: at least 3 training samples and at least 2 holdout
+        # points. Without this, an XGBoost trained on ONE lag sample wins an
+        # ANNUAL forecast on a 1-point holdout by predicting last year's
+        # value (e.g. $391B for 2026 — below the actual 2025 revenue).
+        eligible = []
+        for m in successful:
+            if m.get("degenerate") or m.get("mape") is None:
+                continue
+            if m.get("holdout_points", 0) < 2 or m.get("training_samples", 0) < 3:
+                selection_notes.append(
+                    f"{m['model']} not eligible for best: trained on "
+                    f"{m.get('training_samples', 0)} sample(s) with "
+                    f"{m.get('holdout_points', 0)} holdout point(s) — needs at "
+                    "least 3 training samples and 2 holdout points"
+                )
+                continue
+            eligible.append(m)
         if eligible:
             best_model = min(eligible, key=lambda m: m["mape"])
         else:
@@ -450,7 +513,8 @@ class PredictionEngine:
                 successful[0] if successful else models_data[0]
             )
             selection_notes.append(
-                "No non-degenerate ranked model — best chosen by MAPE anyway; treat with caution"
+                "No model met the evidence bar for best selection — best chosen "
+                "by MAPE anyway; treat with caution"
             )
         best_model["is_best"] = True
         if best_model.get("holdout_points", 0) < 2:
@@ -458,6 +522,21 @@ class PredictionEngine:
                 f"Best model {best_model['model']} holdout has only "
                 f"{best_model.get('holdout_points', 0)} point(s) — treat its MAPE as indicative"
             )
+        # A poor best MAPE is a finding, not a display bug: say why, so a
+        # 40-50% MAPE does not read as a broken model.
+        if best_model.get("mape") is not None and best_model["mape"] > 20:
+            if is_quarterly:
+                selection_notes.append(
+                    f"Best MAPE is {best_model['mape']:.1f}% — quarterly data is "
+                    "strongly seasonal (the December holiday quarter is far above "
+                    "the rest) and these trend models do not model seasonality, "
+                    "so quarterly forecasts are rough. Annual forecasts fit far better."
+                )
+            else:
+                selection_notes.append(
+                    f"Best MAPE is {best_model['mape']:.1f}% — even the best model "
+                    "fits this series poorly, so treat the forecast as rough."
+                )
 
         # Store in DB
         run = PredictionRun(

@@ -143,12 +143,18 @@ class ForecastingAgent(BaseAgent):
         ]
 
         if ml_forecast.get("available"):
+            err_bar = ml_forecast.get("error_bar_pct_points")
+            err_txt = (
+                f" Its average error is ±{err_bar} points, so this is a rough "
+                "direction, not a precise number."
+                if err_bar is not None else ""
+            )
             insights.append(
                 f"ML Profit Forecast: the trained model predicts next-quarter net income "
                 f"growth of {ml_forecast['predicted_net_income_growth_pct']:+.1f}% for "
                 f"{ml_forecast['predicts_quarter']} (based on {ml_forecast['based_on_quarter']} "
-                f"numbers). Weak signal — right about 6 times in 10 on past data — so read "
-                f"it alongside the scenarios, not instead of them."
+                f"numbers).{err_txt} Weak signal — right about 6 times in 10 on past "
+                "data — so read it alongside the scenarios, not instead of them."
             )
         else:
             insights.append(
