@@ -17,14 +17,15 @@ class ForecastingAgent(BaseAgent):
     name: str = "Forecasting Agent"
     role: str = "Quantitative Projections & Scenario Modeling Specialist"
     description: str = "Synthesizes historical performance, macro rates, and industry trends to generate 3-year forward financial projections across Bull, Base, and Bear scenarios."
-    version: str = "1.0.0"
+    version: str = "1.1.0"
     fr_code: str = "FR-020"
     capabilities: List[str] = [
         "Multi-Scenario Projections Engine (Bull, Base, Bear)",
         "Forward Income Statement & Cash Flow Projection (Revenue, EBITDA, Net Income, FCF)",
         "Forward EPS & Operating Margin Evolution Modeling",
         "3-Year Forward Compound Annual Growth Rate (CAGR) Derivation",
-        "Macro-Adjusted Stress Sensitivity Matrix"
+        "Macro-Adjusted Stress Sensitivity Matrix",
+        "Machine-Learning Next-Quarter Profit Growth Forecast (RandomForest trained on 47,692 quarterly records)"
     ]
 
     def execute(self, context: AgentContext) -> AgentResult:
@@ -121,6 +122,18 @@ class ForecastingAgent(BaseAgent):
         bull_cum_fcf = sum(p["free_cash_flow"] for p in bull_series)
         bear_cum_fcf = sum(p["free_cash_flow"] for p in bear_series)
 
+        # Step 4 (2026-11-26): ML profit forecast — a real model prediction
+        # alongside the deterministic scenarios. It never changes the
+        # scenario math; if the model is unavailable the scenarios
+        # stand on their own.
+        ml_forecast = {"available": False, "reason": "ML forecast service not reached"}
+        try:
+            from backend.app.services.ml_forecast import predict_next_quarter_profit_growth
+            ml_forecast = predict_next_quarter_profit_growth(db, ticker)
+        except Exception as exc:  # never break the forecast on ML errors
+            logger.exception(f"[FORECASTING] ML profit forecast failed for {ticker}: {exc}")
+            ml_forecast = {"available": False, "reason": f"ML forecast error: {exc}"}
+
         insights = [
             f"Base Case 3-Year Revenue CAGR: Projected at {base_3y_cagr:.1f}%, expanding revenue from ${base_revenue:,.0f} to ${base_series[-1]['revenue']:,.0f}.",
             f"Scenario Dispersion: Bull Case CAGR is {bull_3y_cagr:.1f}% vs Bear Case CAGR of {bear_3y_cagr:.1f}%.",
@@ -128,6 +141,20 @@ class ForecastingAgent(BaseAgent):
             f"Forward Earnings: Year +3 Base EPS reaches ${base_series[-1]['eps']:.2f} (from baseline ${base_eps:.2f}).",
             "Sensitivity: Projections account for historical reinvestment rates and macro interest rate drag."
         ]
+
+        if ml_forecast.get("available"):
+            insights.append(
+                f"ML Profit Forecast: the trained model predicts next-quarter net income "
+                f"growth of {ml_forecast['predicted_net_income_growth_pct']:+.1f}% for "
+                f"{ml_forecast['predicts_quarter']} (based on {ml_forecast['based_on_quarter']} "
+                f"numbers). Weak signal — right about 6 times in 10 on past data — so read "
+                f"it alongside the scenarios, not instead of them."
+            )
+        else:
+            insights.append(
+                f"ML Profit Forecast unavailable ({ml_forecast.get('reason')}); "
+                f"the scenarios above are the deterministic forecast."
+            )
 
         summary_text = (
             f"Forecasting Agent synthesized 3-year financial projections across Bull, Base, and Bear scenarios for {ticker}. "
@@ -169,7 +196,8 @@ class ForecastingAgent(BaseAgent):
                 "rate_shock_impact": "-1.2% CAGR per +100bps interest rate hike",
                 "margin_elasticity": "+/- $1.8B FCF per 100bps operating margin change",
                 "terminal_multiple_range": "24x - 30x P/E"
-            }
+            },
+            "ml_profit_forecast": ml_forecast
         }
 
         context.set_shared("forecasting", data_payload)

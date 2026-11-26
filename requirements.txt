@@ -57,3 +57,11 @@ numpy==1.26.4
 
 # Explainable AI & SHAP (FR-041 to FR-044)
 shap==0.51.0
+
+# Machine-learning profit forecast (FR-020, Step 4, 2026-11-26)
+# The Forecasting Agent loads a trained RandomForest (backend/models/
+# finance_best_model.pkl, local file, never committed). It uses the
+# scikit-learn pin above (1.5.2): the model was trained with 1.9.1 but
+# verified 2026-11-26 to load and predict under 1.5.2 (same AAPL test
+# row: -0.4522 vs -0.4643). A version warning appears at load time;
+# without scikit-learn the agent degrades to its deterministic scenarios.

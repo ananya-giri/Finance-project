@@ -1,0 +1,339 @@
+"""
+FR-020 (Step 4, 2026-11-26): Machine-learning profit forecast.
+
+Loads the trained RandomForest (backend/models/finance_best_model.pkl —
+local file, never committed; see .gitignore) and predicts next-quarter
+Net Income growth from the company's latest quarterly numbers in the
+project database.
+
+What the model is (verified 2026-11-26, steps 1-3):
+- Trained on 47,692 quarterly records (2020-Q2 to 2025-Q4); target =
+  next-quarter Net Income growth, capped to -20.36 ... +17.33.
+- On the test years (2024-Q1 onward): average error 1.478, direction
+  right 59.9% of the time. The signal is real but weak — use this
+  forecast ALONGSIDE the deterministic scenarios, never instead of them.
+- Top drivers: the company's own Net Income, pre-tax profit, operating
+  profit and operating cash flow. The sentiment input barely matters.
+
+What this service does:
+- Builds the model's 32 inputs from the database: the latest quarterly
+  financial statements (income / balance / cash-flow), macro indicators
+  (US CPI, Fed funds, S&P 500), the company sector, and a trailing size
+  band from the company's own quarterly revenue history.
+- Inputs the database does not hold are left blank; the model's own
+  built-in step fills them with the training average. The sentiment
+  input has no source in this database, so it is set to a neutral 0.5.
+- Never crashes the caller: any problem returns {"available": False,
+  "reason": ...} and the Forecasting Agent falls back to its
+  deterministic scenarios.
+"""
+
+import json
+import logging
+import os
+import pickle
+from pathlib import Path
+from typing import Any, Dict, Optional
+
+logger = logging.getLogger("ml_forecast")
+
+# Verified on the test years (steps 2-3, 2026-11-26). Shown with every
+# prediction so nobody mistakes a weak signal for a precise forecast.
+MODEL_INFO = {
+    "model": "RandomForest (300 trees), trained on 47,692 quarterly records",
+    "target": "Next-quarter Net Income growth (capped to -20.36 ... +17.33)",
+    "test_average_error": 1.478,
+    "test_direction_right_pct": 59.9,
+    "note": (
+        "Weak signal: on past data the model beats guessing 'no change' by "
+        "only about 1% and explains about 6% of profit growth. Treat the "
+        "prediction as a rough direction, not a precise number."
+    ),
+}
+
+# Exact training column names — the saved model expects these.
+NUMERIC_FEATURES = [
+    "Inflation Rate (%)", "Interest Rate (%)", "Share market index",
+    "Shares (Basic)", "Cash, Cash Equivalents & Short Term Investments",
+    "Accounts & Notes Receivable", "Inventories", "Total Current Assets",
+    "Property, Plant & Equipment, Net", "Total Assets",
+    "Total Current Liabilities", "Long Term Debt", "Total Liabilities",
+    "Total Equity", "Net Cash from Operating Activities",
+    "Net Cash from Investing Activities", "Net Cash from Financing Activities",
+    "Revenue", "Cost of Revenue", "Gross Profit", "Operating Expenses",
+    "Selling, General & Administrative", "Research & Development",
+    "Operating Income (Loss)", "Interest Expense, Net",
+    "Pretax Income (Loss)", "Income Tax (Expense) Benefit, Net",
+    "Net Income", "Market Sentiment (0-1)",
+]
+CATEGORICAL_FEATURES = [
+    "Type (Tech/Manufacturing/Semiconductor)",
+    "Size_Trailing (leakage-fixed)",
+]
+FEATURE_COLUMNS = NUMERIC_FEATURES + CATEGORICAL_FEATURES
+
+# yfinance statement key -> model feature (latest quarterly statements).
+_INCOME_MAP = {
+    "Total Revenue": "Revenue",
+    "Cost Of Revenue": "Cost of Revenue",
+    "Gross Profit": "Gross Profit",
+    "Operating Expense": "Operating Expenses",
+    "Operating Income": "Operating Income (Loss)",
+    "Net Income": "Net Income",
+    "Pretax Income": "Pretax Income (Loss)",
+    "Tax Provision": "Income Tax (Expense) Benefit, Net",
+    "Research And Development": "Research & Development",
+    "Selling General And Administration": "Selling, General & Administrative",
+    "Basic Average Shares": "Shares (Basic)",
+}
+_BALANCE_MAP = {
+    "Cash Cash Equivalents And Short Term Investments": "Cash, Cash Equivalents & Short Term Investments",
+    "Accounts Receivable": "Accounts & Notes Receivable",
+    "Inventory": "Inventories",
+    "Current Assets": "Total Current Assets",
+    "Net PPE": "Property, Plant & Equipment, Net",
+    "Total Assets": "Total Assets",
+    "Current Liabilities": "Total Current Liabilities",
+    "Long Term Debt": "Long Term Debt",
+    "Total Liabilities Net Minority Interest": "Total Liabilities",
+    "Stockholders Equity": "Total Equity",
+}
+_CASHFLOW_MAP = {
+    "Operating Cash Flow": "Net Cash from Operating Activities",
+    "Investing Cash Flow": "Net Cash from Investing Activities",
+    "Financing Cash Flow": "Net Cash from Financing Activities",
+}
+
+_MODEL = None
+_MODEL_ERROR = None
+
+
+def _model_path() -> Path:
+    env_path = os.environ.get("FINANCE_MODEL_PATH")
+    if env_path:
+        return Path(env_path)
+    repo_root = Path(__file__).resolve().parents[3]
+    return repo_root / "backend" / "models" / "finance_best_model.pkl"
+
+
+def _load_model():
+    """Lazy-load the saved model once per process; remember failures."""
+    global _MODEL, _MODEL_ERROR
+    if _MODEL is not None or _MODEL_ERROR is not None:
+        return _MODEL
+    path = _model_path()
+    if not path.exists():
+        _MODEL_ERROR = f"model file not found: {path}"
+        logger.warning("[ML] %s", _MODEL_ERROR)
+        return None
+    try:
+        import sklearn  # noqa: F401  (unpickling needs it installed)
+    except ImportError:
+        _MODEL_ERROR = "scikit-learn is not installed (see requirements.txt)"
+        logger.warning("[ML] %s", _MODEL_ERROR)
+        return None
+    try:
+        with open(path, "rb") as f:
+            _MODEL = pickle.load(f)
+        logger.info("[ML] Loaded model from %s", path)
+    except Exception as exc:
+        _MODEL_ERROR = f"could not load model file: {exc}"
+        logger.warning("[ML] %s", _MODEL_ERROR)
+        return None
+    return _MODEL
+
+
+def _statement_json(db, company_id: int, stype: str, fiscal_period: str) -> Dict[str, Any]:
+    """Latest quarterly statement of one type for one fiscal period."""
+    from backend.app.models.financial_statement import FinancialStatement
+
+    row = (
+        db.query(FinancialStatement)
+        .filter(
+            FinancialStatement.company_id == company_id,
+            FinancialStatement.statement_type == stype,
+            FinancialStatement.period_type == "QUARTERLY",
+            FinancialStatement.fiscal_period == fiscal_period,
+        )
+        .order_by(FinancialStatement.fiscal_date.desc())
+        .first()
+    )
+    if not row or not row.raw_data_json:
+        return {}
+    try:
+        data = json.loads(row.raw_data_json)
+        return data if isinstance(data, dict) else {}
+    except (ValueError, TypeError):
+        return {}
+
+
+def _macro(db, symbol: str) -> Optional[float]:
+    from backend.app.models.market_intelligence import EconomicIndicator
+
+    row = db.query(EconomicIndicator).filter(EconomicIndicator.symbol == symbol).first()
+    return float(row.current_value) if row and row.current_value is not None else None
+
+
+def _type_from_sector(sector: Optional[str], industry: Optional[str]) -> str:
+    text = f"{sector or ''} {industry or ''}".lower()
+    if "semiconductor" in text:
+        return "Semiconductor"
+    if "technology" in text or "telecom" in text:
+        return "Tech"
+    if ("industrial" in text or "basic material" in text) and "service" not in text:
+        return "Manufacturing"
+    if (sector or "").strip():
+        return "Other"
+    return "Unknown"
+
+
+def _size_trailing(db, company_id: int) -> str:
+    """Size band from the trailing average of quarterly Revenue."""
+    from backend.app.models.structured_metrics import StructuredMetric
+
+    rows = (
+        db.query(StructuredMetric)
+        .filter(
+            StructuredMetric.company_id == company_id,
+            StructuredMetric.period_type == "QUARTERLY",
+        )
+        .order_by(StructuredMetric.period_end_date.asc())
+        .all()
+    )
+    revenues = [r.revenue for r in rows if r.revenue is not None]
+    if not revenues:
+        return "Unknown"
+    mean_revenue = sum(revenues) / len(revenues)
+    if mean_revenue < 100_000_000:
+        return "Small"
+    if mean_revenue < 1_000_000_000:
+        return "Medium"
+    return "Large"
+
+
+def _next_quarter(fiscal_period: str) -> str:
+    """'2026-Q2' -> '2026-Q3' (plain label for the predicted quarter)."""
+    try:
+        year, q = fiscal_period.split("-Q")
+        q = int(q)
+        if q < 4:
+            return f"{year}-Q{q + 1}"
+        return f"{int(year) + 1}-Q1"
+    except (ValueError, AttributeError):
+        return "next quarter"
+
+
+def predict_next_quarter_profit_growth(db, ticker: str) -> Dict[str, Any]:
+    """Predict next-quarter Net Income growth for one ticker.
+
+    Returns {"available": True, ...} with the prediction, or
+    {"available": False, "reason": ...} when the model cannot run.
+    Never raises.
+    """
+    from backend.app.models.company import Company
+    from backend.app.models.structured_metrics import StructuredMetric
+
+    ticker = (ticker or "").upper().strip()
+    try:
+        company = db.query(Company).filter(Company.ticker == ticker).first()
+        if not company:
+            return {"available": False, "reason": f"ticker {ticker} not found in the database"}
+
+        latest = (
+            db.query(StructuredMetric)
+            .filter(
+                StructuredMetric.company_id == company.id,
+                StructuredMetric.period_type == "QUARTERLY",
+            )
+            .order_by(StructuredMetric.period_end_date.desc())
+            .first()
+        )
+        if not latest:
+            return {"available": False, "reason": f"no quarterly data for {ticker}"}
+        fiscal_period = latest.fiscal_period
+
+        income = _statement_json(db, company.id, "INCOME_STATEMENT", fiscal_period)
+        balance = _statement_json(db, company.id, "BALANCE_SHEET", fiscal_period)
+        cashflow = _statement_json(db, company.id, "CASH_FLOW", fiscal_period)
+
+        features: Dict[str, Any] = {c: None for c in FEATURE_COLUMNS}
+
+        # Macro: US CPI, Fed funds, S&P 500 (same definitions as training).
+        features["Inflation Rate (%)"] = _macro(db, "CPI-US-HEADLINE")
+        features["Interest Rate (%)"] = _macro(db, "RATE-FEDFUNDS")
+        features["Share market index"] = _macro(db, "^GSPC")
+
+        for source, mapping in ((income, _INCOME_MAP), (balance, _BALANCE_MAP), (cashflow, _CASHFLOW_MAP)):
+            for key, feature in mapping.items():
+                value = source.get(key)
+                if value is not None:
+                    try:
+                        features[feature] = float(value)
+                    except (TypeError, ValueError):
+                        pass
+
+        # Fallbacks from the structured quarterly row when a statement
+        # line is missing (keeps the model fed for thinner tickers).
+        if features["Revenue"] is None and latest.revenue is not None:
+            features["Revenue"] = float(latest.revenue)
+        if features["Net Income"] is None and latest.net_profit is not None:
+            features["Net Income"] = float(latest.net_profit)
+        if features["Operating Income (Loss)"] is None and latest.ebit is not None:
+            features["Operating Income (Loss)"] = float(latest.ebit)
+        if features["Net Cash from Operating Activities"] is None and latest.operating_cash_flow is not None:
+            features["Net Cash from Operating Activities"] = float(latest.operating_cash_flow)
+        if (
+            features["Gross Profit"] is None
+            and latest.gross_margin is not None
+            and features["Revenue"] is not None
+        ):
+            features["Gross Profit"] = float(latest.gross_margin) * float(features["Revenue"])
+
+        # No sentiment source in this database: neutral 0.5, disclosed.
+        features["Market Sentiment (0-1)"] = 0.5
+        features["Type (Tech/Manufacturing/Semiconductor)"] = _type_from_sector(
+            company.sector, company.industry
+        )
+        features["Size_Trailing (leakage-fixed)"] = _size_trailing(db, company.id)
+
+        from_db = sum(
+            1 for c in FEATURE_COLUMNS if features[c] is not None
+        ) - 1  # sentiment is set, not read from the database
+        filled_in = len(FEATURE_COLUMNS) - from_db - 1  # sentiment + blanks
+
+        model = _load_model()
+        if model is None:
+            return {"available": False, "reason": _MODEL_ERROR or "model unavailable"}
+
+        try:
+            import pandas as pd
+
+            row = pd.DataFrame([features], columns=FEATURE_COLUMNS)
+            prediction = float(model.predict(row)[0])
+        except Exception as exc:
+            logger.warning("[ML] Prediction failed for %s: %s", ticker, exc)
+            return {"available": False, "reason": f"prediction failed: {exc}"}
+
+        return {
+            "available": True,
+            "ticker": ticker,
+            "based_on_quarter": fiscal_period,
+            "predicts_quarter": _next_quarter(fiscal_period),
+            "predicted_net_income_growth_pct": round(prediction * 100.0, 2),
+            "direction": "up" if prediction > 0 else "down",
+            "inputs_from_database": from_db,
+            "inputs_filled_in": filled_in,
+            "inputs_total": len(FEATURE_COLUMNS),
+            "missing_inputs": [
+                c for c in NUMERIC_FEATURES if features[c] is None
+            ],
+            "sentiment_note": (
+                "Market Sentiment is set to a neutral 0.5: this database has "
+                "no sentiment feed, and the model barely uses it (ranked 29th "
+                "of 32 inputs in step 3)."
+            ),
+            "model": dict(MODEL_INFO),
+        }
+    except Exception as exc:
+        logger.exception("[ML] Unexpected error for %s: %s", ticker, exc)
+        return {"available": False, "reason": f"unexpected error: {exc}"}
