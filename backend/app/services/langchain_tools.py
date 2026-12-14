@@ -91,11 +91,18 @@ def get_financial_metrics(ticker: str) -> str:
 def search_knowledge_base(query: str, ticker: str = "") -> str:
     """Search the ChromaDB knowledge base for relevant financial documents.
     Performs semantic similarity search over indexed document chunks.
-    Provide an optional ticker to filter results to a specific company."""
+    Results are always restricted to the company under analysis
+    (cross-company isolation); an explicit different ticker is refused."""
     try:
         from backend.app.services.chroma_service import ChromaService
 
-        ticker_filter = ticker.upper().strip() if ticker and ticker.strip() else None
+        requested = ticker.upper().strip() if ticker and ticker.strip() else None
+        if _current_ticker and requested and requested != _current_ticker.upper():
+            return (
+                f"Refused: this analysis is scoped to {_current_ticker}; "
+                f"searching {requested} documents would break cross-company isolation."
+            )
+        ticker_filter = requested or (_current_ticker.upper() if _current_ticker else None)
         result = ChromaService.search_similar(
             query=query,
             ticker=ticker_filter,
@@ -133,6 +140,11 @@ def search_knowledge_base(query: str, ticker: str = "") -> str:
         lines = [f"=== Knowledge Base Search Results for: '{query}' ===\n"]
         for item in result["results"]:
             meta = item.get("metadata", {})
+            status = str(meta.get("verification_status", "")).upper()
+            if status.startswith("QUARANTINED") or status == "SAMPLE":
+                continue
+            if ticker_filter and str(meta.get("ticker", "")).upper() != ticker_filter:
+                continue
             lines.append(f"Rank {item['rank']}: {meta.get('title', item['id'])}")
             lines.append(f"  Ticker: {meta.get('ticker', 'N/A')} | Doc Type: {meta.get('doc_type', 'N/A')}")
             lines.append(f"  Similarity: {item['similarity_score']:.3f}")

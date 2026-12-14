@@ -26,6 +26,11 @@ What this service does:
 - Never crashes the caller: any problem returns {"available": False,
   "reason": ...} and the Forecasting Agent falls back to its
   deterministic scenarios.
+- Phase 1 (2026-12-14): live inputs are checked against the full training
+  distribution (feature_ranges.json). Severely out-of-distribution inputs
+  suppress the prediction instead of presenting an extrapolation as a
+  forecast, and explain_ml_forecast() runs SHAP on this actual production
+  pipeline (not a reference model).
 """
 
 import json
@@ -236,87 +241,225 @@ def _next_quarter(fiscal_period: str) -> str:
         return "next quarter"
 
 
-def predict_next_quarter_profit_growth(db, ticker: str) -> Dict[str, Any]:
-    """Predict next-quarter Net Income growth for one ticker.
 
-    Returns {"available": True, ...} with the prediction, or
-    {"available": False, "reason": ...} when the model cannot run.
-    Never raises.
+# ---------------------------------------------------------------------------
+# Out-of-distribution detection (Phase 1)
+# Training ranges for all 29 numeric features, computed 2026-12-14 over the
+# 47,692-row training dataset (ml/run_dividends_corrected.py).
+# ---------------------------------------------------------------------------
+
+_FEATURE_RANGES = None
+
+
+def _feature_ranges() -> Dict[str, Any]:
+    global _FEATURE_RANGES
+    if _FEATURE_RANGES is None:
+        path = Path(__file__).with_name("feature_ranges.json")
+        try:
+            _FEATURE_RANGES = json.loads(path.read_text(encoding="utf-8"))
+        except Exception as exc:
+            logger.warning("[ML] feature_ranges.json unavailable: %s", exc)
+            _FEATURE_RANGES = {}
+    return _FEATURE_RANGES
+
+
+def ood_report(features: Dict[str, Any]) -> Dict[str, Any]:
+    """Compare live inputs with the training distribution.
+
+    Hard OOD = outside [min, max]; soft OOD = outside [p1, p99].
+    Severe (prediction suppressed) when a macro input is more than 10% of
+    its training span beyond the range, any input is more than 100% of its
+    span beyond the range, at least 3 inputs are hard-OOD, or more than 10
+    numeric inputs are missing.
+    """
+    ranges = _feature_ranges()
+    hard, soft = [], []
+    severe_reasons = []
+    macro = set(TRAINING_MACRO_RANGES)
+    for name in NUMERIC_FEATURES:
+        value = features.get(name)
+        stats = ranges.get(name)
+        if value is None or not stats:
+            continue
+        lo, hi = float(stats["min"]), float(stats["max"])
+        p1, p99 = float(stats["p1"]), float(stats["p99"])
+        span = max(hi - lo, 1e-9)
+        if value < lo or value > hi:
+            excess = (lo - value) if value < lo else (value - hi)
+            excess_pct = excess / span * 100.0
+            hard.append(
+                {
+                    "feature": name,
+                    "value": value,
+                    "training_min": lo,
+                    "training_max": hi,
+                    "excess_pct_of_span": round(excess_pct, 1),
+                }
+            )
+            if name in macro and excess_pct > 10.0:
+                severe_reasons.append(
+                    f"macro input {name}={value} is {excess_pct:.0f}% of its training "
+                    f"span beyond the training range [{lo}, {hi}]"
+                )
+            if excess_pct > 100.0:
+                severe_reasons.append(
+                    f"input {name}={value} is {excess_pct:.0f}% of its training span "
+                    f"beyond the training range [{lo}, {hi}]"
+                )
+        elif value < p1 or value > p99:
+            soft.append(
+                {"feature": name, "value": value, "training_p1": p1, "training_p99": p99}
+            )
+    missing = [c for c in NUMERIC_FEATURES if features.get(c) is None]
+    if len(hard) >= 3:
+        severe_reasons.append(f"{len(hard)} inputs are outside their training ranges")
+    if len(missing) > 10:
+        severe_reasons.append(f"{len(missing)} of {len(NUMERIC_FEATURES)} numeric inputs are missing")
+    return {
+        "hard_out_of_range": hard,
+        "soft_out_of_range": soft,
+        "missing_inputs": missing,
+        "severe": bool(severe_reasons),
+        "severe_reasons": severe_reasons,
+        "reliability": "UNRELIABLE_OOD" if severe_reasons else ("CAUTION_OOD" if hard or soft else "IN_DISTRIBUTION"),
+    }
+
+
+def build_feature_row(db, ticker: str) -> Dict[str, Any]:
+    """Build the model's 31 input features for a ticker from the database.
+
+    Returns {"ok": True, "features": {...}, "based_on_quarter": ...} or
+    {"ok": False, "reason": ...}. Never fabricates financial values;
+    missing inputs stay None for the pipeline's imputer and are reported.
     """
     from backend.app.models.company import Company
     from backend.app.models.structured_metrics import StructuredMetric
 
     ticker = (ticker or "").upper().strip()
+    company = db.query(Company).filter(Company.ticker == ticker).first()
+    if not company:
+        return {"ok": False, "reason": f"ticker {ticker} not found in the database"}
+
+    latest = (
+        db.query(StructuredMetric)
+        .filter(
+            StructuredMetric.company_id == company.id,
+            StructuredMetric.period_type == "QUARTERLY",
+        )
+        .order_by(StructuredMetric.period_end_date.desc())
+        .first()
+    )
+    if not latest:
+        return {"ok": False, "reason": f"no quarterly data for {ticker}"}
+    fiscal_period = latest.fiscal_period
+
+    income = _statement_json(db, company.id, "INCOME_STATEMENT", fiscal_period)
+    balance = _statement_json(db, company.id, "BALANCE_SHEET", fiscal_period)
+    cashflow = _statement_json(db, company.id, "CASH_FLOW", fiscal_period)
+
+    features: Dict[str, Any] = {c: None for c in FEATURE_COLUMNS}
+    features["Inflation Rate (%)"] = _macro(db, "CPI-US-HEADLINE")
+    features["Interest Rate (%)"] = _macro(db, "RATE-FEDFUNDS")
+    features["Share market index"] = _macro(db, "^GSPC")
+
+    for source, mapping in ((income, _INCOME_MAP), (balance, _BALANCE_MAP), (cashflow, _CASHFLOW_MAP)):
+        for key, feature in mapping.items():
+            value = source.get(key)
+            if value is not None:
+                try:
+                    features[feature] = float(value)
+                except (TypeError, ValueError):
+                    pass
+
+    if features["Revenue"] is None and latest.revenue is not None:
+        features["Revenue"] = float(latest.revenue)
+    if features["Net Income"] is None and latest.net_profit is not None:
+        features["Net Income"] = float(latest.net_profit)
+    if features["Operating Income (Loss)"] is None and latest.ebit is not None:
+        features["Operating Income (Loss)"] = float(latest.ebit)
+    if features["Net Cash from Operating Activities"] is None and latest.operating_cash_flow is not None:
+        features["Net Cash from Operating Activities"] = float(latest.operating_cash_flow)
+    if (
+        features["Gross Profit"] is None
+        and latest.gross_margin is not None
+        and features["Revenue"] is not None
+    ):
+        features["Gross Profit"] = float(latest.gross_margin) * float(features["Revenue"])
+
+    # No sentiment source in this database yet (Phase 3): neutral 0.5, disclosed.
+    features["Market Sentiment (0-1)"] = 0.5
+    features["Type (Tech/Manufacturing/Semiconductor)"] = _type_from_sector(
+        company.sector, company.industry
+    )
+    features["Size_Trailing (leakage-fixed)"] = _size_trailing(db, company.id)
+
+    from_db = sum(1 for c in FEATURE_COLUMNS if features[c] is not None) - 1
+    return {
+        "ok": True,
+        "ticker": ticker,
+        "company_name": company.name,
+        "based_on_quarter": fiscal_period,
+        "features": features,
+        "inputs_from_database": from_db,
+        "inputs_filled_in": len(FEATURE_COLUMNS) - from_db - 1,
+        "inputs_total": len(FEATURE_COLUMNS),
+    }
+
+
+def predict_next_quarter_profit_growth(db, ticker: str) -> Dict[str, Any]:
+    """Predict next-quarter Net Income growth for one ticker.
+
+    Returns {"available": True, ...} with the prediction, or
+    {"available": False, "reason": ...} when the model cannot run or the
+    live inputs are severely out-of-distribution (prediction suppressed
+    rather than presented as reliable). Never raises.
+    """
+    ticker = (ticker or "").upper().strip()
     try:
-        company = db.query(Company).filter(Company.ticker == ticker).first()
-        if not company:
-            return {"available": False, "reason": f"ticker {ticker} not found in the database"}
+        built = build_feature_row(db, ticker)
+        if not built["ok"]:
+            return {"available": False, "reason": built["reason"]}
+        features = built["features"]
+        report = ood_report(features)
 
-        latest = (
-            db.query(StructuredMetric)
-            .filter(
-                StructuredMetric.company_id == company.id,
-                StructuredMetric.period_type == "QUARTERLY",
-            )
-            .order_by(StructuredMetric.period_end_date.desc())
-            .first()
-        )
-        if not latest:
-            return {"available": False, "reason": f"no quarterly data for {ticker}"}
-        fiscal_period = latest.fiscal_period
+        base = {
+            "ticker": ticker,
+            "based_on_quarter": built["based_on_quarter"],
+            "predicts_quarter": _next_quarter(built["based_on_quarter"]),
+            "ood_report": report,
+            "reliability": report["reliability"],
+            "inputs_out_of_training_range": [
+                f"{h['feature']} {h['value']} (training range {h['training_min']}–{h['training_max']})"
+                for h in report["hard_out_of_range"]
+            ],
+            "inputs_from_database": built["inputs_from_database"],
+            "inputs_filled_in": built["inputs_filled_in"],
+            "inputs_total": built["inputs_total"],
+            "missing_inputs": report["missing_inputs"],
+            "sentiment_note": (
+                "Market Sentiment is set to a neutral 0.5: this database has "
+                "no sentiment feed yet (Phase 3), and the model barely uses it."
+            ),
+            "model": dict(MODEL_INFO),
+        }
 
-        income = _statement_json(db, company.id, "INCOME_STATEMENT", fiscal_period)
-        balance = _statement_json(db, company.id, "BALANCE_SHEET", fiscal_period)
-        cashflow = _statement_json(db, company.id, "CASH_FLOW", fiscal_period)
-
-        features: Dict[str, Any] = {c: None for c in FEATURE_COLUMNS}
-
-        # Macro: US CPI, Fed funds, S&P 500 (same definitions as training).
-        features["Inflation Rate (%)"] = _macro(db, "CPI-US-HEADLINE")
-        features["Interest Rate (%)"] = _macro(db, "RATE-FEDFUNDS")
-        features["Share market index"] = _macro(db, "^GSPC")
-
-        for source, mapping in ((income, _INCOME_MAP), (balance, _BALANCE_MAP), (cashflow, _CASHFLOW_MAP)):
-            for key, feature in mapping.items():
-                value = source.get(key)
-                if value is not None:
-                    try:
-                        features[feature] = float(value)
-                    except (TypeError, ValueError):
-                        pass
-
-        # Fallbacks from the structured quarterly row when a statement
-        # line is missing (keeps the model fed for thinner tickers).
-        if features["Revenue"] is None and latest.revenue is not None:
-            features["Revenue"] = float(latest.revenue)
-        if features["Net Income"] is None and latest.net_profit is not None:
-            features["Net Income"] = float(latest.net_profit)
-        if features["Operating Income (Loss)"] is None and latest.ebit is not None:
-            features["Operating Income (Loss)"] = float(latest.ebit)
-        if features["Net Cash from Operating Activities"] is None and latest.operating_cash_flow is not None:
-            features["Net Cash from Operating Activities"] = float(latest.operating_cash_flow)
-        if (
-            features["Gross Profit"] is None
-            and latest.gross_margin is not None
-            and features["Revenue"] is not None
-        ):
-            features["Gross Profit"] = float(latest.gross_margin) * float(features["Revenue"])
-
-        # No sentiment source in this database: neutral 0.5, disclosed.
-        features["Market Sentiment (0-1)"] = 0.5
-        features["Type (Tech/Manufacturing/Semiconductor)"] = _type_from_sector(
-            company.sector, company.industry
-        )
-        features["Size_Trailing (leakage-fixed)"] = _size_trailing(db, company.id)
-
-        from_db = sum(
-            1 for c in FEATURE_COLUMNS if features[c] is not None
-        ) - 1  # sentiment is set, not read from the database
-        filled_in = len(FEATURE_COLUMNS) - from_db - 1  # sentiment + blanks
+        if report["severe"]:
+            return {
+                **base,
+                "available": False,
+                "suppressed": True,
+                "confidence": "unreliable",
+                "reason": (
+                    "Prediction suppressed: live inputs are out of the training "
+                    "distribution (" + "; ".join(report["severe_reasons"]) + "). "
+                    "Use the deterministic scenarios until inputs return to range "
+                    "or the model is retrained on recent data."
+                ),
+            }
 
         model = _load_model()
         if model is None:
-            return {"available": False, "reason": _MODEL_ERROR or "model unavailable"}
+            return {**base, "available": False, "reason": _MODEL_ERROR or "model unavailable"}
 
         try:
             import pandas as pd
@@ -325,42 +468,138 @@ def predict_next_quarter_profit_growth(db, ticker: str) -> Dict[str, Any]:
             prediction = float(model.predict(row)[0])
         except Exception as exc:
             logger.warning("[ML] Prediction failed for %s: %s", ticker, exc)
-            return {"available": False, "reason": f"prediction failed: {exc}"}
-
-        # Flag macro inputs outside the training range (extrapolation).
-        out_of_range = []
-        for name, (lo, hi) in TRAINING_MACRO_RANGES.items():
-            value = features.get(name)
-            if value is not None and not (lo <= value <= hi):
-                out_of_range.append(f"{name} {value} (training range {lo}–{hi})")
+            return {**base, "available": False, "reason": f"prediction failed: {exc}"}
 
         return {
+            **base,
             "available": True,
-            "ticker": ticker,
-            "based_on_quarter": fiscal_period,
-            "predicts_quarter": _next_quarter(fiscal_period),
+            "suppressed": False,
             "predicted_net_income_growth_pct": round(prediction * 100.0, 2),
             "direction": "up" if prediction > 0 else "down",
-            # The prediction's own error bar, in the same units as the
-            # prediction (percentage points): the model's test MAE was 1.478
-            # on the capped growth target, i.e. ±147.8 points. The number is
-            # a rough direction, never a precise forecast.
             "error_bar_pct_points": round(MODEL_INFO["test_average_error"] * 100.0, 1),
             "confidence": "low",
-            "inputs_out_of_training_range": out_of_range,
-            "inputs_from_database": from_db,
-            "inputs_filled_in": filled_in,
-            "inputs_total": len(FEATURE_COLUMNS),
-            "missing_inputs": [
-                c for c in NUMERIC_FEATURES if features[c] is None
-            ],
-            "sentiment_note": (
-                "Market Sentiment is set to a neutral 0.5: this database has "
-                "no sentiment feed, and the model barely uses it (ranked 29th "
-                "of 32 inputs in step 3)."
-            ),
-            "model": dict(MODEL_INFO),
         }
     except Exception as exc:
         logger.exception("[ML] Unexpected error for %s: %s", ticker, exc)
         return {"available": False, "reason": f"unexpected error: {exc}"}
+
+
+def explain_ml_forecast(db, ticker: str, top_n: int = 10) -> Dict[str, Any]:
+    """SHAP explanation of the actual production RandomForest pipeline.
+
+    Transforms the live feature row through the pipeline preprocessor, runs
+    TreeExplainer on the RandomForest, and groups one-hot categorical
+    contributions back to their original features. Returns unavailable
+    honestly when the model file is missing or inputs are severely OOD.
+    """
+    ticker = (ticker or "").upper().strip()
+    try:
+        built = build_feature_row(db, ticker)
+        if not built["ok"]:
+            return {"available": False, "reason": built["reason"]}
+        features = built["features"]
+        report = ood_report(features)
+        if report["severe"]:
+            return {
+                "available": False,
+                "suppressed": True,
+                "reliability": report["reliability"],
+                "ood_report": report,
+                "reason": (
+                    "No SHAP explanation: the production prediction itself is "
+                    "suppressed as out-of-distribution ("
+                    + "; ".join(report["severe_reasons"]) + ")."
+                ),
+            }
+
+        model = _load_model()
+        if model is None:
+            return {"available": False, "reason": _MODEL_ERROR or "model unavailable"}
+
+        import numpy as np
+        import pandas as pd
+        import shap
+
+        row = pd.DataFrame([features], columns=FEATURE_COLUMNS)
+        prediction = float(model.predict(row)[0])
+
+        steps = getattr(model, "named_steps", None)
+        if not steps or len(steps) < 2:
+            return {"available": False, "reason": "production model is not a preprocessing+estimator pipeline"}
+        preprocessor = list(steps.values())[0]
+        estimator = list(steps.values())[-1]
+
+        transformed = preprocessor.transform(row)
+        if hasattr(transformed, "toarray"):
+            transformed = transformed.toarray()
+        transformed = np.asarray(transformed, dtype=float)
+
+        try:
+            transformed_names = list(preprocessor.get_feature_names_out())
+        except Exception:
+            transformed_names = [f"feature_{i}" for i in range(transformed.shape[1])]
+
+        explainer = shap.TreeExplainer(estimator)
+        shap_values = explainer.shap_values(transformed)
+        if isinstance(shap_values, list):
+            shap_values = shap_values[0]
+        shap_values = np.asarray(shap_values, dtype=float)
+        if shap_values.ndim == 3:
+            shap_values = shap_values[:, :, 0]
+        values = shap_values[0]
+        expected = explainer.expected_value
+        if isinstance(expected, (list, np.ndarray)):
+            expected = float(np.asarray(expected).ravel()[0])
+        else:
+            expected = float(expected)
+
+        # Group transformed columns back to original features.
+        grouped: Dict[str, float] = {}
+        for name, value in zip(transformed_names, values):
+            original = name
+            for candidate in FEATURE_COLUMNS:
+                if name == candidate or name.endswith("__" + candidate) or name.startswith(candidate + "_"):
+                    original = candidate
+                    break
+            else:
+                # One-hot names look like "categorical__Type (...)_Tech".
+                for candidate in CATEGORICAL_FEATURES:
+                    if candidate in name:
+                        original = candidate
+                        break
+                else:
+                    original = name.split("__")[-1]
+            grouped[original] = grouped.get(original, 0.0) + float(value)
+
+        contributions = [
+            {
+                "feature": feature,
+                "value": features.get(feature),
+                "shap_value": round(contribution, 6),
+                "shap_pct_points": round(contribution * 100.0, 2),
+                "direction": "increases" if contribution > 0 else "decreases",
+            }
+            for feature, contribution in sorted(
+                grouped.items(), key=lambda item: abs(item[1]), reverse=True
+            )
+        ]
+        return {
+            "available": True,
+            "ticker": ticker,
+            "based_on_quarter": built["based_on_quarter"],
+            "predicts_quarter": _next_quarter(built["based_on_quarter"]),
+            "model_explained": "Production RandomForest pipeline (finance_best_model.pkl)",
+            "predicted_net_income_growth_pct": round(prediction * 100.0, 2),
+            "base_value_pct": round(expected * 100.0, 2),
+            "contributions": contributions,
+            "top_contributors": contributions[:top_n],
+            "ood_report": report,
+            "reliability": report["reliability"],
+            "note": (
+                "SHAP values are in net-income-growth units; base value plus "
+                "all contributions equals the prediction."
+            ),
+        }
+    except Exception as exc:
+        logger.exception("[ML] SHAP explanation failed for %s: %s", ticker, exc)
+        return {"available": False, "reason": f"SHAP explanation failed: {exc}"}

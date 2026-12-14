@@ -1,0 +1,263 @@
+"""Core Reliability regression tests (Phase 1 + missing FRs).
+
+Run from repo root:
+    python -m unittest backend.tests.test_core_reliability -v
+
+Uses an isolated in-memory database and a deterministic fake embedder;
+never touches the production DB or downloads models.
+"""
+
+import hashlib
+import json
+import math
+import unittest
+from datetime import date, datetime
+
+import numpy as np
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from backend.app.database import Base
+from backend.app.models import (  # noqa: F401  (register tables)
+    company,
+    document_chunk,
+    explainability,
+    financial_statement,
+    impact_assessment,
+    market_intelligence,
+    multi_agent,
+    predictions,
+    recommendations,
+    scenario,
+    structured_metrics,
+    unstructured_doc,
+    update_log,
+)
+from backend.app.models.company import Company
+from backend.app.models.market_intelligence import MarketIntelligenceEvent
+from backend.app.models.structured_metrics import StructuredMetric
+from backend.app.services import rag_service
+from backend.app.services.chat_service import ChatService, detect_language
+from backend.app.services.document_ingestion import DocumentIngestionService
+from backend.app.services.impact_assessment import ImpactAssessmentService
+from backend.app.services.ml_forecast import ood_report
+from backend.app.services.rag_service import RAGService
+from backend.app.services.repair_service import repair_seeded_events
+from backend.app.services.scheduler_service import SchedulerService
+
+
+class FakeEmbedder:
+    """Deterministic bag-of-words embedder with the production dimension."""
+
+    def embed(self, texts):
+        for text in texts:
+            vec = np.zeros(384, dtype=float)
+            for word in str(text).lower().split():
+                idx = int(hashlib.sha256(word.encode()).hexdigest(), 16) % 384
+                vec[idx] += 1.0
+            norm = np.linalg.norm(vec)
+            yield vec / norm if norm else vec
+
+
+def make_session():
+    engine = create_engine("sqlite:///:memory:")
+    Base.metadata.create_all(bind=engine)
+    return sessionmaker(bind=engine)()
+
+
+def add_company(db, ticker="AAPL", name="Apple Inc.", sector="Technology"):
+    comp = Company(ticker=ticker, name=name, sector=sector, industry="Consumer Electronics")
+    db.add(comp)
+    db.commit()
+    db.refresh(comp)
+    metric = StructuredMetric(
+        company_id=comp.id,
+        ticker=ticker,
+        period_type="ANNUAL",
+        fiscal_period="2025-FY",
+        period_end_date=date(2025, 9, 27),
+        revenue=400_000_000_000.0,
+        ebitda=140_000_000_000.0,
+        ebit=120_000_000_000.0,
+        net_profit=100_000_000_000.0,
+        operating_margin=0.30,
+        operating_cash_flow=110_000_000_000.0,
+        free_cash_flow=100_000_000_000.0,
+        debt_ratio=0.30,
+        eps=6.50,
+    )
+    db.add(metric)
+    db.commit()
+    return comp
+
+
+class CoreReliabilityTests(unittest.TestCase):
+    def setUp(self):
+        self.db = make_session()
+        self._orig_embedder = rag_service.get_embedding_model
+        rag_service.get_embedding_model = lambda: FakeEmbedder()
+
+    def tearDown(self):
+        rag_service.get_embedding_model = self._orig_embedder
+        self.db.close()
+
+    def ingest(self, ticker, text, filename="filing.txt", title="Filing"):
+        return DocumentIngestionService.ingest_document(
+            db=self.db,
+            ticker=ticker,
+            doc_type="ANNUAL_REPORT",
+            title=title,
+            file_bytes=text.encode(),
+            original_filename=filename,
+            fiscal_period="2025-FY",
+        )
+
+    def test_mismatched_document_quarantined_and_never_searchable(self):
+        add_company(self.db)
+        result = self.ingest(
+            "AAPL",
+            "Company: Apex Financial Systems Inc. (APEX)\nRevenue grew strongly this quarter.",
+            title="Apple Q4 Earnings Call",
+        )
+        self.assertEqual(result["verification_status"], "QUARANTINED_MISMATCH")
+        self.assertEqual(result["chunks_indexed"], 0)
+        search = RAGService.search_evidence(
+            self.db, query="revenue grew", ticker="AAPL", min_similarity=0.0
+        )
+        self.assertEqual(search["evidence"], [])
+
+    def test_cross_ticker_isolation(self):
+        add_company(self.db, "AAPL", "Apple Inc.")
+        add_company(self.db, "TSLA", "Tesla Inc.", sector="Automotive")
+        self.ingest("AAPL", "Company: Apple Inc. (AAPL)\niphone services revenue margin expansion outlook")
+        self.ingest("TSLA", "Company: Tesla Inc. (TSLA)\nvehicle deliveries battery energy storage outlook")
+        search = RAGService.search_evidence(
+            self.db, query="revenue margin outlook", ticker="AAPL", min_similarity=0.0
+        )
+        self.assertTrue(search["evidence"])
+        self.assertTrue(all(e["ticker"] == "AAPL" for e in search["evidence"]))
+
+    def test_duplicate_upload_returns_existing(self):
+        add_company(self.db)
+        text = "Company: Apple Inc. (AAPL)\nannual report revenue profit cash flow"
+        first = self.ingest("AAPL", text)
+        second = self.ingest("AAPL", text)
+        self.assertEqual(second["status"], "DUPLICATE")
+        self.assertEqual(second["document_id"], first["document_id"])
+
+    def test_rag_status_honest_empty_then_ready(self):
+        add_company(self.db)
+        status = RAGService.get_rag_status(self.db)
+        self.assertEqual(status["status"], "EMPTY")
+        self.assertEqual(status["total_chunks_stored"], 0)
+        self.ingest("AAPL", "Company: Apple Inc. (AAPL)\nannual report revenue profit")
+        status = RAGService.get_rag_status(self.db)
+        self.assertEqual(status["status"], "READY")
+        self.assertGreater(status["total_chunks_stored"], 0)
+
+    def test_impact_assessment_quantified_and_sample_excluded(self):
+        add_company(self.db)
+        self.db.add_all(
+            [
+                MarketIntelligenceEvent(
+                    title="Tariff increase on electronics",
+                    summary="New tariffs raise component costs.",
+                    event_type="TARIFF_CHANGE",
+                    impact_category="SUPPLY_CHAIN",
+                    severity="HIGH",
+                    sentiment="NEGATIVE",
+                    confidence_score=0.85,
+                    source="Reuters",
+                    affected_sectors=json.dumps(["Technology"]),
+                    affected_tickers=json.dumps(["AAPL"]),
+                    event_date=datetime.utcnow(),
+                ),
+                MarketIntelligenceEvent(
+                    title="Seeded demo event",
+                    summary="Demo only.",
+                    event_type="NEWS_ARTICLE",
+                    impact_category="FINANCIAL",
+                    severity="CRITICAL",
+                    sentiment="POSITIVE",
+                    confidence_score=0.5,
+                    source="SAMPLE_SEED",
+                    affected_sectors="[]",
+                    affected_tickers=json.dumps(["AAPL"]),
+                    event_date=datetime.utcnow(),
+                ),
+            ]
+        )
+        self.db.commit()
+        result = ImpactAssessmentService.assess_company(self.db, "AAPL")
+        self.assertEqual(result["events_assessed"], 1)
+        agg = result["aggregate_impact"]
+        self.assertLess(agg["revenue_impact_pct"], 0)
+        self.assertGreater(agg["cost_impact_pct"], 0)  # supply-chain costs rise
+        self.assertGreater(result["overall_confidence"], 0)
+        self.assertIn("revenue_impact_usd", result["absolute_estimates"])
+
+    def test_chat_answers_in_same_language(self):
+        add_company(self.db)
+        hindi = ChatService.ask(self.db, "AAPL की आय और मुनाफा कैसा है?")
+        self.assertEqual(hindi["language"], "hi")
+        self.assertIn("आय", hindi["answer"])
+        spanish = ChatService.ask(self.db, "¿Cuáles son los ingresos y el beneficio de AAPL?")
+        self.assertEqual(spanish["language"], "es")
+        self.assertIn("ingresos", spanish["answer"].lower())
+        self.assertEqual(detect_language("What is the revenue of AAPL?"), "en")
+
+    def test_ood_severe_suppression(self):
+        features = {"Share market index": 7182.78, "Inflation Rate (%)": 2.4,
+                    "Interest Rate (%)": 4.3, "Market Sentiment (0-1)": 0.5}
+        report = ood_report(features)
+        self.assertTrue(report["severe"])
+        self.assertEqual(report["reliability"], "UNRELIABLE_OOD")
+
+    def test_scheduler_simulate_is_dry_run(self):
+        comp = add_company(self.db)
+        before = self.db.query(StructuredMetric).count()
+        result = SchedulerService.simulate_new_report_release(self.db, "AAPL")
+        after = self.db.query(StructuredMetric).count()
+        self.assertEqual(result["status"], "DRY_RUN")
+        self.assertFalse(result["persisted"])
+        self.assertEqual(before, after)
+        self.assertEqual(comp.latest_fiscal_period, None)
+
+    def test_repair_relabels_seeded_events(self):
+        self.db.add(
+            MarketIntelligenceEvent(
+                title="US Section 301 EV and Semiconductor Tariff Restructuring",
+                summary="seed",
+                event_type="TARIFF_CHANGE",
+                impact_category="SUPPLY_CHAIN",
+                severity="CRITICAL",
+                sentiment="NEGATIVE",
+                confidence_score=0.92,
+                source="Office of the US Trade Representative (USTR)",
+                affected_sectors="[]",
+                affected_tickers="[]",
+                event_date=datetime.utcnow(),
+            )
+        )
+        self.db.commit()
+        result = repair_seeded_events(self.db, apply=True)
+        self.assertEqual(len(result["relabelled_event_ids"]), 1)
+        event = self.db.query(MarketIntelligenceEvent).first()
+        self.assertEqual(event.source, "SAMPLE_SEED")
+        self.assertLessEqual(event.confidence_score, 0.5)
+
+    def test_crewai_status_reports_missing_key(self):
+        from backend.app.services import crewai_orchestrator
+
+        original = crewai_orchestrator.GOOGLE_API_KEY
+        try:
+            crewai_orchestrator.GOOGLE_API_KEY = ""
+            status = crewai_orchestrator.crewai_status()
+            self.assertFalse(status["ready"])
+            self.assertIn("guidance", status)
+        finally:
+            crewai_orchestrator.GOOGLE_API_KEY = original
+
+
+if __name__ == "__main__":
+    unittest.main()

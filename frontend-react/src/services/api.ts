@@ -11,9 +11,17 @@ export const fetchHealth = async () => (await api.get('/api/health')).data;
 export const fetchCompanies = async () => (await api.get('/api/companies')).data;
 export const fetchDocuments = async () => (await api.get('/api/documents')).data;
 
-export const uploadDocument = async (file: File) => {
+export const uploadDocument = async (
+  file: File,
+  meta: { ticker: string; doc_type: string; title?: string; fiscal_period?: string; period_type?: string }
+) => {
   const formData = new FormData();
   formData.append('file', file);
+  formData.append('ticker', meta.ticker);
+  formData.append('doc_type', meta.doc_type);
+  if (meta.title) formData.append('title', meta.title);
+  if (meta.fiscal_period) formData.append('fiscal_period', meta.fiscal_period);
+  formData.append('period_type', meta.period_type || 'ANNUAL');
   return (await api.post('/api/documents/upload', formData, {
     headers: { 'Content-Type': 'multipart/form-data' },
   })).data;
@@ -21,9 +29,7 @@ export const uploadDocument = async (file: File) => {
 
 export const ingestHistoricalData = async (data: {
   ticker: string;
-  start_year?: number;
-  years?: number;
-  frequency?: string;
+  minimum_years?: number;
 }) => (await api.post('/api/companies/ingest-historical', data)).data;
 
 export const fetchMetrics = async (ticker: string, periodType: string = 'quarterly') =>
@@ -48,8 +54,10 @@ export const syncMarketNews = async () => (await api.post('/api/market-intellige
 export const fetchImpactMatrix = async () => (await api.get('/api/market-intelligence/impact-matrix')).data;
 
 export const fetchRagStatus = async () => (await api.get('/api/rag/status')).data;
-export const ragSearch = async (query: string, n_results: number = 4) =>
-  (await api.post('/api/rag/search', { query, n_results })).data;
+export const ragSearch = async (query: string, ticker?: string, top_k: number = 5) =>
+  (await api.post('/api/rag/search', { query, ticker, top_k })).data;
+export const ragRepair = async (apply: boolean, index: boolean, sec_tickers: string[] = []) =>
+  (await api.post('/api/rag/repair', { apply, index, sec_tickers })).data;
 export const ragRecommend = async (query: string, ticker?: string) =>
   (await api.post('/api/rag/recommend', { query, ticker })).data;
 export const ragIndexAll = async () => (await api.post('/api/rag/index-all')).data;
@@ -63,9 +71,8 @@ export const fetchOrchestrationRuns = async () => (await api.get('/api/orchestra
 
 export const runPrediction = async (payload: {
   ticker: string;
-  target_type: string;
+  forecast_type: string;
   horizon: string;
-  models?: string[];
 }) => (await api.post('/api/predictions/run', payload)).data;
 
 export const retrainPredictions = async (ticker: string) =>
@@ -97,14 +104,29 @@ export const fetchRecommendations = async (ticker: string) =>
 
 export const explainPrediction = async (payload: {
   ticker: string;
-  target_type: string;
-  model_name?: string;
+  forecast_type: string;
+  horizon: string;
 }) => (await api.post('/api/explainability/prediction', payload)).data;
 
 export const explainRecommendation = async (payload: {
   ticker: string;
-  recommendation_id?: string;
+  forecast_type?: string;
+  horizon?: string;
 }) => (await api.post('/api/explainability/recommendation', payload)).data;
+
+export const explainMlForecast = async (ticker: string) =>
+  (await api.get(`/api/explainability/ml-forecast/${ticker}`)).data;
+
+export const runImpactAssessment = async (ticker: string, include_sample: boolean = false) =>
+  (await api.post('/api/impact-assessment/run', { ticker, include_sample })).data;
+export const fetchImpactHistory = async (ticker?: string) =>
+  (await api.get(ticker ? `/api/impact-assessment/history?ticker=${ticker}` : '/api/impact-assessment/history')).data;
+
+export const chatAsk = async (message: string, ticker?: string, language?: string) =>
+  (await api.post('/api/chat', { message, ticker, language })).data;
+export const fetchChatLanguages = async () => (await api.get('/api/chat/languages')).data;
+
+export const fetchCrewAiStatus = async () => (await api.get('/api/crewai/status')).data;
 
 export const fetchTraceability = async (ticker: string) =>
   (await api.get(`/api/explainability/traceability/${ticker}`)).data;

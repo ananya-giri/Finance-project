@@ -40,13 +40,14 @@ class ForecastingAgent(BaseAgent):
         # 1. Establish Baselines
         if fin_data and "metrics_summary" in fin_data:
             ms = fin_data["metrics_summary"]
-            base_revenue = ms.get("latest_revenue") or 100_000_000_000.0
-            base_net_profit = ms.get("latest_net_profit") or (base_revenue * 0.20)
-            base_ebitda = ms.get("latest_ebitda") or (base_revenue * 0.30)
-            base_fcf = ms.get("latest_free_cash_flow") or (base_revenue * 0.22)
-            base_op_margin = (ms.get("latest_operating_margin_pct") or 28.0) / 100.0
-            base_eps = ms.get("latest_eps") or 6.50
-            hist_cagr = ms.get("revenue_cagr_pct") or 8.0
+            base_revenue = ms.get("latest_revenue")
+            base_net_profit = ms.get("latest_net_profit")
+            base_ebitda = ms.get("latest_ebitda")
+            base_fcf = ms.get("latest_free_cash_flow")
+            op_margin_pct = ms.get("latest_operating_margin_pct")
+            base_op_margin = (op_margin_pct / 100.0) if op_margin_pct is not None else None
+            base_eps = ms.get("latest_eps")
+            hist_cagr = ms.get("revenue_cagr_pct")
         else:
             # Fallback directly to DB
             company = db.query(Company).filter(Company.ticker == ticker).first()
@@ -58,13 +59,42 @@ class ForecastingAgent(BaseAgent):
                     .order_by(StructuredMetric.period_end_date.desc())
                     .first()
                 )
-            base_revenue = (latest_metric.revenue if latest_metric and latest_metric.revenue else 100_000_000_000.0)
-            base_net_profit = (latest_metric.net_profit if latest_metric and latest_metric.net_profit else base_revenue * 0.20)
-            base_ebitda = (latest_metric.ebitda if latest_metric and latest_metric.ebitda else base_revenue * 0.30)
-            base_fcf = (latest_metric.free_cash_flow if latest_metric and latest_metric.free_cash_flow else base_revenue * 0.22)
-            base_op_margin = (latest_metric.operating_margin if latest_metric and latest_metric.operating_margin else 0.28)
-            base_eps = (latest_metric.eps if latest_metric and latest_metric.eps else 6.50)
-            hist_cagr = 8.0
+            base_revenue = latest_metric.revenue if latest_metric else None
+            base_net_profit = latest_metric.net_profit if latest_metric else None
+            base_ebitda = latest_metric.ebitda if latest_metric else None
+            base_fcf = latest_metric.free_cash_flow if latest_metric else None
+            base_op_margin = latest_metric.operating_margin if latest_metric else None
+            base_eps = latest_metric.eps if latest_metric else None
+            hist_cagr = None
+
+        # No fabricated baselines: without real stored revenue there is
+        # nothing honest to project from.
+        if not base_revenue:
+            return AgentResult(
+                agent_id=self.agent_id,
+                agent_name=self.name,
+                status="FAILED",
+                confidence_score=0.0,
+                summary=f"No stored revenue baseline for {ticker}; forecasting unavailable until financial data is ingested.",
+                data={"ticker": ticker, "baseline_available": False},
+                key_insights=["Ingest historical financial data for this ticker first."],
+                error="missing revenue baseline",
+            )
+        # Derive missing baselines only from this company's own numbers,
+        # and disclose which were derived.
+        derived = []
+        if base_op_margin is None and base_ebitda:
+            base_op_margin = max(0.0, (base_ebitda / base_revenue) - 0.04)
+            derived.append("operating_margin_from_ebitda")
+        if base_op_margin is None:
+            base_op_margin = 0.0
+            derived.append("operating_margin_unavailable_assumed_0")
+        if base_eps is None:
+            base_eps = 0.0
+            derived.append("eps_unavailable")
+        if hist_cagr is None:
+            hist_cagr = 0.0
+            derived.append("historical_cagr_unavailable_assumed_0")
 
         # Incorporate Industry Growth & Macro Drag
         ind_growth = 10.0
@@ -175,7 +205,8 @@ class ForecastingAgent(BaseAgent):
                 "baseline_net_profit": base_net_profit,
                 "baseline_operating_margin_pct": round(base_op_margin * 100.0, 2),
                 "baseline_eps": base_eps,
-                "baseline_fcf": base_fcf
+                "baseline_fcf": base_fcf,
+                "derived_or_assumed": derived
             },
             "scenarios": {
                 "base_case": {

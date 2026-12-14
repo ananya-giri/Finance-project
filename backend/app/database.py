@@ -33,7 +33,8 @@ def init_db():
         predictions,
         scenario,
         recommendations,
-        explainability
+        explainability,
+        impact_assessment
     )
     Base.metadata.create_all(bind=engine)
 

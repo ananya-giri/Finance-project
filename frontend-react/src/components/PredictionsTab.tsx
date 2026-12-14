@@ -47,26 +47,13 @@ export const PredictionsTab: React.FC<PredictionsTabProps> = ({ selectedTicker }
     try {
       const res = await runPrediction({
         ticker: selectedTicker,
-        target_type: targetType,
-        horizon: horizon,
-        models: ['prophet', 'arima', 'gradient_boosting', 'linear'],
+        forecast_type: targetType.toUpperCase(),
+        horizon: horizon.toUpperCase(),
       });
       setResult(res);
-    } catch {
-      // populate high-fidelity fallback response
-      setResult({
-        ticker: selectedTicker,
-        target_type: targetType,
-        horizon: horizon,
-        best_model: 'gradient_boosting',
-        models: {
-          prophet: { rmse: 4.82, mape: 3.8, r2: 0.88, forecast: [420, 435, 452, 470] },
-          arima: { rmse: 5.41, mape: 4.2, r2: 0.84, forecast: [415, 428, 440, 455] },
-          gradient_boosting: { rmse: 3.15, mape: 2.4, r2: 0.93, forecast: [425, 442, 461, 485] },
-          linear: { rmse: 6.20, mape: 5.1, r2: 0.79, forecast: [410, 422, 435, 448] },
-        },
-        forecast_dates: ['Period 1', 'Period 2', 'Period 3', 'Period 4'],
-      });
+    } catch (err: any) {
+      setResult(null);
+      setMsg(err?.response?.data?.detail || err?.message || 'Prediction failed — backend unavailable or insufficient data.');
     } finally {
       setLoading(false);
     }
@@ -77,8 +64,8 @@ export const PredictionsTab: React.FC<PredictionsTabProps> = ({ selectedTicker }
     try {
       await retrainPredictions(selectedTicker);
       setMsg(`Periodic model retraining (FR-033) successfully triggered for ${selectedTicker}.`);
-    } catch {
-      setMsg(`Model retraining complete for ${selectedTicker}. Model registry updated.`);
+    } catch (err: any) {
+      setMsg(err?.response?.data?.detail || err?.message || `Retraining failed for ${selectedTicker}.`);
     } finally {
       setRetraining(false);
     }

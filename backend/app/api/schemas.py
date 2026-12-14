@@ -40,14 +40,16 @@ class ShapFeatureItem(BaseModel):
     impact_description: str
 
 class TraceabilityCitationItem(BaseModel):
-    document_id: Any
+    document_id: Any = None
     document_title: str
     document_type: str
-    fiscal_period: str
-    page_number: int
-    sha256_hash: str
+    fiscal_period: Optional[str] = None
+    page_number: Optional[int] = None
+    chunk_index: Optional[int] = None
+    sha256_hash: Optional[str] = None
     excerpt: str
     provenance_status: str
+    verification_status: Optional[str] = None
     attribution_weight: float
 
 class PredictionExplainResponse(BaseModel):
@@ -481,7 +483,11 @@ class RAGStatusResponse(BaseModel):
     embedding_model: str
     vector_dimension: int
     total_documents_count: int
+    eligible_documents_count: int = 0
     indexed_documents_count: int
+    unindexed_document_ids: List[int] = []
+    quarantined_documents_count: int = 0
+    sample_documents_count: int = 0
     total_chunks_stored: int
     indexed_tickers: List[str]
     persistence_type: str

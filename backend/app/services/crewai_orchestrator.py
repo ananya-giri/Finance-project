@@ -10,17 +10,55 @@ reads the PredictionEngine forecasts, and its output is free text with
 no stance, conviction or dossier of its own.
 """
 
-import os
+import importlib.util
 import logging
 from typing import Dict, Any, Optional
 
+from backend.app.config import GEMINI_MODEL, GOOGLE_API_KEY
+
 logger = logging.getLogger("crewai_orchestrator")
+
+
+class CrewAIUnavailable(RuntimeError):
+    """CrewAI/Gemini is not configured; the API maps this to HTTP 503."""
+
+
+def crewai_status() -> Dict[str, Any]:
+    """Report CrewAI readiness without constructing an LLM or making calls."""
+    missing = [
+        package
+        for package in ("crewai", "crewai_tools", "langchain_google_genai", "chromadb")
+        if importlib.util.find_spec(package) is None
+    ]
+    api_key_configured = bool(GOOGLE_API_KEY)
+    ready = not missing and api_key_configured
+    if missing:
+        guidance = (
+            "Install the pinned dependencies: pip install -r requirements.txt "
+            f"(missing: {', '.join(missing)})."
+        )
+    elif not api_key_configured:
+        guidance = (
+            "Set GOOGLE_API_KEY in backend/.env (see backend/.env.example), "
+            "then restart the backend. Deterministic FR-015–FR-023 agents "
+            "work without it."
+        )
+    else:
+        guidance = "CrewAI/Gemini narration is configured."
+    return {
+        "status": "READY" if ready else "NOT_CONFIGURED",
+        "ready": ready,
+        "missing_packages": missing,
+        "google_api_key_configured": api_key_configured,
+        "gemini_model": GEMINI_MODEL,
+        "guidance": guidance,
+    }
 
 
 class FinancialCrewOrchestrator:
     """
     Orchestrates a CrewAI multi-agent financial analysis pipeline using
-    Google Gemini 1.5 Flash as the backbone LLM for all agents.
+    Google Gemini (GEMINI_MODEL, default gemini-2.0-flash) as the backbone LLM.
 
     Usage:
         orchestrator = FinancialCrewOrchestrator()
@@ -28,28 +66,22 @@ class FinancialCrewOrchestrator:
     """
 
     def __init__(self):
+        status = crewai_status()
+        if not status["ready"]:
+            raise CrewAIUnavailable(status["guidance"])
         try:
             from langchain_google_genai import ChatGoogleGenerativeAI
 
-            api_key = os.getenv("GOOGLE_API_KEY", "")
-            if not api_key:
-                logger.warning(
-                    "GOOGLE_API_KEY environment variable is not set. "
-                    "CrewAI agents will fail when making LLM calls."
-                )
-
             self.llm = ChatGoogleGenerativeAI(
-                model="gemini-1.5-flash",
-                google_api_key=api_key,
+                model=GEMINI_MODEL,
+                google_api_key=GOOGLE_API_KEY,
                 temperature=0.1,
                 convert_system_message_to_human=True
             )
-            logger.info("FinancialCrewOrchestrator initialized with Gemini 1.5 Flash LLM.")
+            logger.info(f"FinancialCrewOrchestrator initialized with {GEMINI_MODEL}.")
         except ImportError as e:
-            logger.error(f"langchain-google-genai not installed: {e}")
-            raise RuntimeError(
-                "langchain-google-genai is required. "
-                "Run: pip install langchain-google-genai"
+            raise CrewAIUnavailable(
+                "langchain-google-genai is required. Run: pip install -r requirements.txt"
             ) from e
 
     def create_financial_analysis_crew(self, ticker: str):

@@ -32,6 +32,8 @@ from backend.app.models.recommendations import StrategicRecommendationReport
 from backend.app.models.explainability import ExplainabilityRun
 from backend.app.services.chroma_service import ChromaService
 
+from backend.app.services.document_quality import is_evidence_eligible, parse_metadata
+
 logger = logging.getLogger("explainability_engine")
 
 
@@ -511,22 +513,38 @@ class ExplainabilityEngine:
         )
 
         for d in docs:
-            # Get first chunk
-            chunk = db.query(DocumentChunk).filter(DocumentChunk.document_id == d.id).first()
-            content_snippet = chunk.chunk_text[:280] + "..." if chunk else (d.content_snippet[:280] + "..." if d.content_snippet else "Primary corporate disclosure filing.")
-            chunk_hash = chunk.content_hash if chunk else f"sha256:{hash(d.file_name or str(d.id)) & 0xffffffffffffffff:016x}"
-            page_num = chunk.page_number if chunk and chunk.page_number else 1
-
+            meta = parse_metadata(d.metadata_json)
+            # Quarantined/sample documents are never traceability evidence.
+            if not is_evidence_eligible(meta):
+                continue
+            chunk = (
+                db.query(DocumentChunk)
+                .filter(
+                    DocumentChunk.document_id == d.id,
+                    DocumentChunk.ticker == ticker.upper(),
+                )
+                .order_by(DocumentChunk.chunk_index)
+                .first()
+            )
+            if chunk is None:
+                continue  # unindexed documents cannot back an explanation
+            verification = str(meta.get("verification_status", "UNVERIFIED_UPLOAD")).upper()
+            provenance = (
+                "VERIFIED_PRIMARY_SOURCE" if verification == "VERIFIED"
+                else "UNVERIFIED_UPLOAD"
+            )
             citations.append({
                 "document_id": d.id,
-                "document_title": d.title or d.file_name or f"{ticker} Annual Report",
+                "document_title": d.title or d.file_name or f"{ticker} document",
                 "document_type": d.doc_type,
-                "fiscal_period": d.fiscal_period or "FY_LATEST",
-                "page_number": page_num,
-                "sha256_hash": chunk_hash,
-                "excerpt": content_snippet,
-                "provenance_status": "VERIFIED_PRIMARY_SOURCE",
-                "attribution_weight": 0.95
+                "fiscal_period": d.fiscal_period,
+                "page_number": None,
+                "chunk_index": chunk.chunk_index,
+                "sha256_hash": chunk.chunk_hash,
+                "excerpt": chunk.chunk_text[:280] + "...",
+                "provenance_status": provenance,
+                "verification_status": verification,
+                "attribution_weight": 0.95 if verification == "VERIFIED" else 0.6
             })
 
         # 2. If no uploaded docs, use ChromaDB search chunks
@@ -551,8 +569,8 @@ class ExplainabilityEngine:
                         # present it as one.
                         "sha256_hash": None,
                         "excerpt": s.get("text", "")[:280] + "...",
-                        "provenance_status": "VERIFIED_VECTOR_STORE",
-                        "attribution_weight": 0.92
+                        "provenance_status": s.get("metadata", {}).get("verification_status", "UNVERIFIED_UPLOAD"),
+                        "attribution_weight": 0.6
                     })
             except Exception as e:
                 logger.debug(f"Chroma citation fallback: {e}")

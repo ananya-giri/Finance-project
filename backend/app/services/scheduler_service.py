@@ -146,26 +146,37 @@ class SchedulerService:
 
         for comp in companies:
             comp.last_checked_for_updates = datetime.utcnow()
+            previous_period = comp.latest_fiscal_period
             try:
                 # Ingest / check live updates
                 ingest_res = HistoricalIngestionService.ingest_company_history(db, comp.ticker)
-                
+                db.refresh(comp)
+                new_period = comp.latest_fiscal_period
+                updated = bool(new_period and new_period != previous_period)
+                status = "UPDATED" if updated else "NO_NEW_REPORT"
+                details = (
+                    f"New fiscal period detected: {previous_period} -> {new_period}."
+                    if updated
+                    else f"Check completed; no new report. Latest fiscal period remains {new_period}."
+                )
                 log = UpdateLog(
                     company_id=comp.id,
                     ticker=comp.ticker,
-                    event_type="SCHEDULED_CHECK",
-                    status="SUCCESS",
-                    report_type_detected="SEC_FILING_QUARTERLY_OR_ANNUAL",
-                    fiscal_period_detected=comp.latest_fiscal_period,
-                    details=f"Automated check completed. Data refreshed. Latest fiscal period: {comp.latest_fiscal_period}."
+                    event_type="NEW_REPORT_DETECTED" if updated else "SCHEDULED_CHECK",
+                    status=status,
+                    report_type_detected="SEC_FILING_QUARTERLY_OR_ANNUAL" if updated else None,
+                    fiscal_period_detected=new_period,
+                    details=details
                 )
                 db.add(log)
                 db.commit()
 
                 results.append({
                     "ticker": comp.ticker,
-                    "status": "SUCCESS",
-                    "details": f"Refreshed: {comp.latest_fiscal_period}",
+                    "status": status,
+                    "previous_fiscal_period": previous_period,
+                    "latest_fiscal_period": new_period,
+                    "details": details,
                     "has_five_year_history": comp.has_five_year_history
                 })
             except Exception as e:
@@ -196,68 +207,39 @@ class SchedulerService:
         quarter: Optional[str] = None
     ) -> Dict[str, Any]:
         """
-        Simulates the release of a brand-new quarterly or annual report for demonstration
-        and validation of FR-004.
+        Dry-run demonstration of the FR-004 update path.
+
+        This NEVER writes simulated financials to the database. Earlier
+        versions persisted hardcoded metrics as if a real report had been
+        detected, which contaminated production data. The hypothetical
+        payload is returned for UI demonstration only, clearly labelled.
         """
         ticker = ticker.upper().strip()
         comp = db.query(Company).filter(Company.ticker == ticker).first()
-        if not comp:
-            HistoricalIngestionService.ingest_company_history(db, ticker)
-            comp = db.query(Company).filter(Company.ticker == ticker).first()
-
         now = datetime.utcnow()
-        current_year = now.year
-        target_period = quarter or f"{current_year}-Q3"
-
-        # Generate realistic new financial numbers showing growth
-        simulated_metrics = {
+        target_period = quarter or f"{now.year}-Q3"
+        hypothetical_metrics = {
             "revenue": 95000000000.0,
             "ebit": 29000000000.0,
             "ebitda": 33000000000.0,
             "net_profit": 24500000000.0,
             "operating_cash_flow": 31000000000.0,
             "free_cash_flow": 27500000000.0,
-            "total_assets": 360000000000.0,
-            "total_debt": 110000000000.0,
-            "total_equity": 65000000000.0,
             "eps": 1.64
         }
-
-        # Store simulated metrics
-        metric = MetricsEngine.calculate_and_store_metrics(
-            db=db,
-            company=comp,
-            period_type="QUARTERLY" if "Q" in target_period else "ANNUAL",
-            fiscal_period=target_period,
-            period_end_date=date.today(),
-            data=simulated_metrics,
-            source=f"AUTO_DETECTED_{report_type}"
-        )
-
-        comp.latest_fiscal_period = target_period
-        comp.last_synced_at = now
-
-        # Add audit log
-        log = UpdateLog(
-            company_id=comp.id,
-            ticker=comp.ticker,
-            event_type="NEW_REPORT_DETECTED",
-            status="UPDATED",
-            report_type_detected=report_type,
-            fiscal_period_detected=target_period,
-            details=f"FR-004 Auto-Update Triggered: New {report_type} published. Ingested financials, updated all 10 core metrics for {target_period}."
-        )
-        db.add(log)
-        db.commit()
-
         return {
-            "status": "UPDATED",
-            "ticker": comp.ticker,
+            "status": "DRY_RUN",
+            "persisted": False,
+            "ticker": ticker,
+            "company_found": comp is not None,
+            "current_latest_fiscal_period": comp.latest_fiscal_period if comp else None,
             "report_type": report_type,
-            "fiscal_period": target_period,
-            "metrics_updated": [
-                "revenue", "ebitda", "ebit", "net_profit", "operating_margin",
-                "operating_cash_flow", "free_cash_flow", "debt_ratio", "eps", "roe", "roa"
-            ],
+            "hypothetical_fiscal_period": target_period,
+            "hypothetical_metrics": hypothetical_metrics,
+            "message": (
+                "Dry-run only: no simulated metrics were written. Real updates "
+                "arrive through run_update_check / the scheduled watcher, which "
+                "ingests live filings and compares fiscal periods."
+            ),
             "timestamp": now.isoformat()
         }

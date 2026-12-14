@@ -126,9 +126,11 @@ class RecommendationAgent(BaseAgent):
             if rag_res.get("evidence"):
                 top_chunk = rag_res["evidence"][0]
                 rag_citation = {
-                    "document_title": top_chunk["document_title"],
-                    "doc_type": top_chunk["doc_type"],
-                    "provenance": f"Page {top_chunk.get('page_number', 1)} / Section: {top_chunk.get('fiscal_period', 'N/A')}",
+                    "document_title": top_chunk.get("title"),
+                    "doc_type": top_chunk.get("doc_type"),
+                    "provenance": f"Chunk {top_chunk.get('chunk_index', 0)} / Period: {top_chunk.get('fiscal_period', 'N/A')}",
+                    "verification_status": top_chunk.get("metadata", {}).get("verification_status"),
+                    "similarity_score": top_chunk.get("similarity_score"),
                     "snippet": top_chunk["text"][:160] + "..."
                 }
         except Exception:

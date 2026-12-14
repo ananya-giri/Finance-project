@@ -178,13 +178,13 @@ The frontend has been completely rewritten in **React.js + TypeScript** using Vi
 | FR-022 | Explainability Agent | Generates SHAP reports |
 | FR-023 | Orchestrator Agent | Coordinates all agents end-to-end |
 
-### 2.5 Risk Assessment (FR-024–027)
+### 2.5 Impact Assessment Engine (FR-024–027)
 | FR | Requirement | Implementation |
 |----|-------------|----------------|
-| FR-024 | Portfolio risk scoring | `risk_service.py` → composite risk index |
-| FR-025 | Volatility & VaR calculation | Rolling stddev + historical VaR |
-| FR-026 | Sector concentration risk | `SectorExposure` model |
-| FR-027 | Real-time risk alerts | Threshold rules → `RiskAlert` table |
+| FR-024 | Relationships between external events and company performance | `impact_assessment.py` → per-event relevance + relationship text |
+| FR-025 | Impact on revenue, EBITDA, profitability, costs, cash flow, market share | Quantified per event and aggregate, with USD estimates |
+| FR-026 | Quantified positive/negative impact | Signed %/pp per dimension + net stance |
+| FR-027 | Confidence | Per-event and overall confidence; coefficients are documented priors (Phase 5 estimates them from history) |
 
 ### 2.6 Predictive Analytics (FR-028–033)
 | FR | Requirement | Implementation |
@@ -217,7 +217,18 @@ The frontend has been completely rewritten in **React.js + TypeScript** using Vi
 | FR-041 | Explainability for predictions | `explainability_engine.py` — SHAP values per model |
 | FR-042 | Key driver identification | Top-N feature importances ranked by SHAP magnitude |
 | FR-043 | SHAP-based feature importance | `TreeExplainer` (GBR) / `LinearExplainer` (LR) |
-| FR-044 | Traceability to source documents | SHA-256 citation → `UnstructuredDocument` file & snippet |
+| FR-044 | Traceability to source documents | Real chunk SHA-256 + verification status; quarantined/sample docs never cited |
+
+### 2.10 Multilingual Chat (FR-045–047)
+| FR | Requirement | Implementation |
+|----|-------------|----------------|
+| FR-045 | Chat interface | Chat tab + `POST /api/chat`; voice via browser Web Speech API |
+| FR-046 | Questions in multiple languages | Detection for 18 languages (script + stopwords) |
+| FR-047 | Answers in the same language | Local templates (EN/HI/ES/FR/DE) grounded in stored data; Gemini narration when `GOOGLE_API_KEY` is configured |
+
+> **Verified status:** see `docs/FR_AUDIT_2026-12-14.md` for the audited
+> FR-by-FR matrix with limits. Earlier README rows that described planned
+> components as built have been corrected where they conflicted with the FRS.
 
 ---
 
