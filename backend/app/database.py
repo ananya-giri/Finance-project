@@ -34,7 +34,32 @@ def init_db():
         scenario,
         recommendations,
         explainability,
-        impact_assessment
+        impact_assessment,
+        portfolio
     )
     Base.metadata.create_all(bind=engine)
+    _migrate_sqlite_columns()
+
+
+def _migrate_sqlite_columns():
+    """Additive column migrations for existing SQLite databases."""
+    if "sqlite" not in DATABASE_URL:
+        return
+    from sqlalchemy import inspect, text
+
+    additions = {
+        "market_intelligence_events": {
+            "sentiment_score": "FLOAT",
+            "sentiment_method": "VARCHAR(30)",
+        },
+    }
+    inspector = inspect(engine)
+    with engine.begin() as conn:
+        for table, columns in additions.items():
+            if table not in inspector.get_table_names():
+                continue
+            existing = {c["name"] for c in inspector.get_columns(table)}
+            for name, ddl in columns.items():
+                if name not in existing:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"))
 

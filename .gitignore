@@ -24,3 +24,4 @@ backend/models/*.pkl
 data/*.db
 data/*.db-*
 data/uploads/
+catboost_info/

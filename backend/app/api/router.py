@@ -45,6 +45,7 @@ from backend.app.api.schemas import (
     PredictionHistoryItem,
     ScenarioRunRequest,
     ScenarioRunResponse,
+    MonteCarloRequest,
     ScenarioHistoryItem,
     RecommendationGenerateRequest,
     RecommendationReportResponse,
@@ -294,6 +295,22 @@ def get_update_logs(limit: int = 50, db: Session = Depends(get_db)):
 # ============================================================================
 # Section 2.2 External Market Intelligence Collection (FR-005 to FR-009)
 # ============================================================================
+
+@router.get("/market-intelligence/sentiment-status")
+def sentiment_status_endpoint():
+    """Phase 3: FinBERT availability (labelled lexicon fallback otherwise)."""
+    from backend.app.services.sentiment_service import finbert_status
+
+    return finbert_status()
+
+
+@router.get("/market-intelligence/sentiment/{ticker}")
+def ticker_sentiment_endpoint(ticker: str, db: Session = Depends(get_db)):
+    """Phase 3: aggregate FinBERT news sentiment for a ticker."""
+    from backend.app.services.sentiment_service import ticker_sentiment
+
+    return ticker_sentiment(db, ticker)
+
 
 @router.get("/market-intelligence/overview", response_model=MarketIntelligenceDashboardResponse)
 def get_market_intelligence_overview(db: Session = Depends(get_db)):
@@ -622,6 +639,8 @@ def run_orchestration(req: OrchestrationRunRequest, db: Session = Depends(get_db
         timestamp=dossier.get("timestamp", ""),
         executive_summary=dossier.get("executive_summary", ""),
         agent_findings=dossier.get("agent_findings", {}),
+        consensus=dossier.get("consensus"),
+        phase1_parallel_ms=dossier.get("phase1_parallel_ms"),
         inter_agent_messages=dossier.get("inter_agent_messages", []),
         orchestrator_metadata=dossier.get("orchestrator_metadata", {})
     )
@@ -872,6 +891,17 @@ def run_scenario_endpoint(req: ScenarioRunRequest, db: Session = Depends(get_db)
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Scenario analysis failed: {str(e)}")
 
+@router.post("/scenarios/monte-carlo")
+def monte_carlo_endpoint(req: MonteCarloRequest, db: Session = Depends(get_db)):
+    """Phase 5: Monte Carlo revenue/profit simulation with percentiles."""
+    from backend.app.services.monte_carlo import monte_carlo
+
+    return monte_carlo(
+        db, req.ticker, quarters=req.quarters, paths=req.paths,
+        shock_revenue_pct=req.shock_revenue_pct, seed=req.seed,
+    )
+
+
 @router.get("/scenarios/{ticker}", response_model=List[ScenarioHistoryItem])
 def list_company_scenarios(ticker: str, limit: int = Query(20, ge=1, le=100), db: Session = Depends(get_db)):
     """FR-034: Lists historical what-if simulations executed for a company ticker."""
@@ -1117,6 +1147,23 @@ def rag_repair(req: RepairRequest, db: Session = Depends(get_db)):
     )
 
 
+@router.get("/predictions/ml-forecast/{ticker}")
+def ml_forecast_endpoint(ticker: str, db: Session = Depends(get_db)):
+    """Phase 2: ML profit-growth forecast with prediction intervals,
+    historical walk-forward performance and OOD reliability."""
+    from backend.app.services.ml_forecast import predict_next_quarter_profit_growth
+
+    return predict_next_quarter_profit_growth(db, ticker)
+
+
+@router.get("/predictions/phase2/{model}/{ticker}")
+def phase2_forecast_endpoint(model: str, ticker: str, db: Session = Depends(get_db)):
+    """Phase 2 models: revenue_growth | profit_up | distress."""
+    from backend.app.services.phase2_forecasts import phase2_forecast
+
+    return phase2_forecast(db, ticker, model)
+
+
 @router.get("/explainability/ml-forecast/{ticker}")
 def explain_ml_forecast_endpoint(ticker: str, db: Session = Depends(get_db)):
     """
@@ -1127,3 +1174,84 @@ def explain_ml_forecast_endpoint(ticker: str, db: Session = Depends(get_db)):
     from backend.app.services.ml_forecast import explain_ml_forecast
 
     return explain_ml_forecast(db, ticker)
+
+
+@router.get("/explainability/phase2/{model}/{ticker}")
+def explain_phase2_endpoint(model: str, ticker: str, db: Session = Depends(get_db)):
+    """Phase 7: SHAP explanation of a Phase 2 model (revenue_growth,
+    profit_up, distress). Suppressed honestly when inputs are severe OOD."""
+    from backend.app.services.phase2_forecasts import explain_phase2
+
+    return explain_phase2(db, ticker, model)
+
+
+# ============================================================================
+# Phase 9: Watchlist, Portfolio, Comparison, Automated Reports
+# ============================================================================
+
+class WatchlistRequest(_BaseModel):
+    ticker: str
+    note: Optional[str] = None
+
+
+class HoldingRequest(_BaseModel):
+    ticker: str
+    weight_pct: float
+
+
+@router.get("/watchlist")
+def watchlist_endpoint(db: Session = Depends(get_db)):
+    from backend.app.services.portfolio_service import watchlist_list
+
+    return {"items": watchlist_list(db)}
+
+
+@router.post("/watchlist")
+def watchlist_add_endpoint(req: WatchlistRequest, db: Session = Depends(get_db)):
+    from backend.app.services.portfolio_service import watchlist_add
+
+    return watchlist_add(db, req.ticker, req.note)
+
+
+@router.delete("/watchlist/{ticker}")
+def watchlist_remove_endpoint(ticker: str, db: Session = Depends(get_db)):
+    from backend.app.services.portfolio_service import watchlist_remove
+
+    return watchlist_remove(db, ticker)
+
+
+@router.get("/portfolio")
+def portfolio_endpoint(db: Session = Depends(get_db)):
+    from backend.app.services.portfolio_service import portfolio_summary
+
+    return portfolio_summary(db)
+
+
+@router.post("/portfolio/holdings")
+def holding_upsert_endpoint(req: HoldingRequest, db: Session = Depends(get_db)):
+    from backend.app.services.portfolio_service import holding_upsert
+
+    return holding_upsert(db, req.ticker, req.weight_pct)
+
+
+@router.delete("/portfolio/holdings/{ticker}")
+def holding_remove_endpoint(ticker: str, db: Session = Depends(get_db)):
+    from backend.app.services.portfolio_service import holding_remove
+
+    return holding_remove(db, ticker)
+
+
+@router.get("/compare")
+def compare_endpoint(tickers: str, db: Session = Depends(get_db)):
+    """Compare up to 6 tickers, comma-separated."""
+    from backend.app.services.portfolio_service import compare_companies
+
+    return compare_companies(db, [t for t in tickers.split(",") if t.strip()])
+
+
+@router.get("/reports/{ticker}")
+def report_endpoint(ticker: str, db: Session = Depends(get_db)):
+    """Automated markdown report aggregating verified signals."""
+    from backend.app.services.portfolio_service import generate_report
+
+    return generate_report(db, ticker)

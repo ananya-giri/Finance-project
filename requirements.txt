@@ -71,3 +71,7 @@ shap==0.51.0
 # verified 2026-11-26 to load and predict under 1.5.2 (same AAPL test
 # row: -0.4522 vs -0.4643). A version warning appears at load time;
 # without scikit-learn the agent degrades to its deterministic scenarios.
+catboost==1.2.10
+onnxruntime==1.32.0
+tokenizers
+huggingface-hub

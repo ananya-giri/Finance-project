@@ -1,29 +1,45 @@
 import logging
 from typing import Dict, Any, List, Optional
-from backend.app.services.agents.base_agent import BaseAgent, AgentContext, AgentResult
+from backend.app.services.agents.base_agent import (
+    BaseAgent, AgentContext, AgentResult, evidence_confidence,
+)
 from backend.app.models.company import Company
 from backend.app.models.market_intelligence import EconomicIndicator
+from backend.app.models.structured_metrics import StructuredMetric
 
 logger = logging.getLogger("industry_intelligence_agent")
 
+# Sector -> industry-growth proxy symbol (sector ETF 1-year change, Phase 1).
+_SECTOR_PROXY = [
+    (("semiconductor",), "GROWTH-SEMICONDUCTOR"),
+    (("tech", "software", "consumer electronics"), "GROWTH-TECH"),
+    (("energy", "renewable", "solar"), "GROWTH-CLEAN-ENERGY"),
+    (("health", "pharma", "biotech"), "GROWTH-HEALTHCARE"),
+    (("financ", "bank", "insurance"), "GROWTH-FINTECH"),
+]
+
+
 class IndustryIntelligenceAgent(BaseAgent):
     """
-    FR-019: Industry Intelligence Agent
-    Analyzes industry trends, sectoral lifecycle dynamics, competitive moat durability,
-    technological disruptions, and TAM (Total Addressable Market) expansion rates.
+    FR-019: Industry Intelligence Agent (Phase 4: data-driven).
+
+    Sector growth comes from the stored sector-ETF proxy indicator (1-year
+    price change, labelled a proxy — not industry revenue CAGR). Moat is a
+    disclosed heuristic from the company's own margins/ROE/FCF margin.
+    Missing inputs lower confidence and are reported, never replaced with
+    hardcoded sector assumptions.
     """
     agent_id: str = "INDUSTRY_INTELLIGENCE"
     name: str = "Industry Intelligence Agent"
     role: str = "Industry Dynamics & Competitive Moat Specialist"
-    description: str = "Evaluates sectoral growth vectors, competitive moats, market structure shifts, secular technology tailwinds, and disruptive threat vectors."
-    version: str = "1.0.0"
+    description: str = "Evaluates sector growth proxy, competitive moat heuristic from company financials, and lifecycle phase."
+    version: str = "2.0.0"
     fr_code: str = "FR-019"
     capabilities: List[str] = [
-        "Sectoral Growth & TAM Trajectory Assessment",
-        "Economic Moat & Competitive Barrier Evaluation",
-        "Industry Lifecycle Classification (Growth vs Maturity)",
-        "Secular Technological Tailwind / Headwind Mapping",
-        "Peer Positioning & Market Share Concentration Audit"
+        "Sector Growth Proxy Assessment (sector ETF 1-year change)",
+        "Moat Heuristic from Margins/ROE/FCF Margin (disclosed formula)",
+        "Industry Lifecycle Classification from proxy growth",
+        "Evidence-based confidence",
     ]
 
     def execute(self, context: AgentContext) -> AgentResult:
@@ -31,110 +47,135 @@ class IndustryIntelligenceAgent(BaseAgent):
         db = context.db
 
         company = db.query(Company).filter(Company.ticker == ticker).first()
-        sector = company.sector if (company and company.sector) else "Technology"
-        industry = company.industry if (company and company.industry) else "Consumer Electronics & Software"
+        sector = company.sector if (company and company.sector) else None
+        industry = company.industry if (company and company.industry) else None
+        sector_text = f"{sector or ''} {industry or ''}".lower()
 
-        # Check for industry growth indicators in DB
-        ind_growth_records = (
-            db.query(EconomicIndicator)
-            .filter(EconomicIndicator.category == "INDUSTRY_GROWTH")
-            .all()
+        proxy_symbol = next(
+            (symbol for keys, symbol in _SECTOR_PROXY if any(k in sector_text for k in keys)),
+            None,
+        )
+        proxy = None
+        if proxy_symbol:
+            proxy = (
+                db.query(EconomicIndicator)
+                .filter(EconomicIndicator.symbol == proxy_symbol)
+                .first()
+            )
+        proxy_growth_pct = float(proxy.current_value) if proxy and proxy.current_value is not None else None
+        proxy_stale = bool(proxy and "stale" in (proxy.source or ""))
+
+        latest = None
+        if company:
+            latest = (
+                db.query(StructuredMetric)
+                .filter(StructuredMetric.company_id == company.id)
+                .order_by(StructuredMetric.period_end_date.desc())
+                .first()
+            )
+
+        # Moat heuristic (disclosed): gross margin, operating margin, ROE,
+        # FCF margin each contribute up to 25 points.
+        moat_inputs = {}
+        if latest:
+            if latest.gross_margin is not None:
+                moat_inputs["gross_margin"] = min(25.0, max(0.0, latest.gross_margin * 50.0))
+            if latest.operating_margin is not None:
+                moat_inputs["operating_margin"] = min(25.0, max(0.0, latest.operating_margin * 62.5))
+            if latest.roe is not None:
+                moat_inputs["roe"] = min(25.0, max(0.0, latest.roe * 62.5))
+            if latest.free_cash_flow is not None and latest.revenue:
+                moat_inputs["fcf_margin"] = min(
+                    25.0, max(0.0, (latest.free_cash_flow / latest.revenue) * 100.0)
+                )
+        moat_score = round(sum(moat_inputs.values()), 1) if moat_inputs else None
+        if moat_score is None:
+            moat_rating = "UNRATED_NO_DATA"
+        elif moat_score >= 70:
+            moat_rating = "WIDE"
+        elif moat_score >= 45:
+            moat_rating = "NARROW"
+        else:
+            moat_rating = "NONE_EVIDENT"
+
+        if proxy_growth_pct is None:
+            lifecycle = "UNKNOWN_NO_PROXY"
+        elif proxy_growth_pct >= 15:
+            lifecycle = "EXPANDING_GROWTH"
+        elif proxy_growth_pct >= 0:
+            lifecycle = "MATURE_COMPOUNDING"
+        else:
+            lifecycle = "CONTRACTING"
+
+        health_parts = []
+        if proxy_growth_pct is not None:
+            health_parts.append(min(100.0, max(0.0, 50.0 + proxy_growth_pct * 1.5)))
+        if moat_score is not None:
+            health_parts.append(moat_score)
+        industry_health_score = (
+            round(sum(health_parts) / len(health_parts), 1) if health_parts else None
         )
 
-        # Baseline industry growth assumptions depending on sector
-        sec_lower = sector.lower()
-        if "tech" in sec_lower or "software" in sec_lower or "semiconductor" in sec_lower:
-            industry_cagr = 11.5
-            lifecycle = "EXPANDING_GROWTH"
-            moat_rating = "WIDE"
-            moat_score = 88.0
-            tailwinds = [
-                "Generative AI integration driving enterprise software and hardware replacement cycles.",
-                "Ecosystem stickiness and multi-product integration creating insurmountable switching costs.",
-                "High operating leverage and massive free cash flow reinvested into next-gen R&D."
-            ]
-            headwinds = [
-                "Intensified antitrust scrutiny regarding app store fees and digital ecosystem walled gardens.",
-                "Lengthening consumer device replacement cycles in mature markets."
-            ]
-        elif "auto" in sec_lower or "transport" in sec_lower:
-            industry_cagr = 8.2
-            lifecycle = "DISRUPTIVE_TRANSITION"
-            moat_rating = "NARROW"
-            moat_score = 65.0
-            tailwinds = [
-                "Global transition toward Electric Vehicles (EV) and autonomous driving architectures.",
-                "Vertical software and energy storage integration expanding margins."
-            ]
-            headwinds = [
-                "Aggressive price competition from emerging low-cost manufacturers.",
-                "Cyclical interest rate sensitivity dampening vehicle financing volumes."
-            ]
-        elif "consulting" in sec_lower or "service" in sec_lower or "it" in sec_lower:
-            industry_cagr = 7.8
-            lifecycle = "MATURE_COMPOUNDING"
-            moat_rating = "NARROW"
-            moat_score = 72.0
-            tailwinds = [
-                "Enterprise cloud migrations and modernization of legacy mission-critical architectures.",
-                "Global delivery talent optimization and steady outsourcing demand."
-            ]
-            headwinds = [
-                "AI-driven coding automation potentially exerting pressure on traditional billing models.",
-                "Discretionary tech consulting budget freezes by enterprise clients."
-            ]
-        else:
-            industry_cagr = 6.0
-            lifecycle = "MATURE_STABLE"
-            moat_rating = "MODERATE"
-            moat_score = 70.0
-            tailwinds = ["Steady GDP-correlated volume growth.", "Pricing power over inflationary input surges."]
-            headwinds = ["Intense multi-party competition.", "Regulatory compliance burdens."]
-
-        # Calculate overall Industry Health & Momentum Score (0 - 100)
-        industry_health_score = round(min(100.0, max(20.0, (industry_cagr * 3.5) + (moat_score * 0.6))), 1)
+        present = sum([
+            proxy_growth_pct is not None,
+            moat_score is not None,
+            sector is not None,
+        ])
+        confidence = evidence_confidence(
+            present, 3, quality=0.7 if proxy_stale else 1.0
+        )
+        basis = (
+            f"{present}/3 evidence inputs present "
+            f"(sector proxy {'stale' if proxy_stale else 'live' if proxy else 'missing'}, "
+            f"moat inputs {len(moat_inputs)}/4)"
+        )
 
         insights = [
-            f"Sector / Industry: {sector} / {industry}.",
-            f"Projected Sector CAGR: {industry_cagr:.1f}% estimated across the 3-5 year horizon.",
-            f"Competitive Moat: Rated {moat_rating} (Moat Score: {moat_score}/100) supported by ecosystem switching barriers.",
-            f"Industry Lifecycle: Positioned in '{lifecycle.replace('_', ' ').title()}' phase.",
-            f"Primary Secular Driver: {tailwinds[0]}"
+            f"Sector / Industry: {sector or 'unknown'} / {industry or 'unknown'}.",
+            (
+                f"Sector growth proxy ({proxy_symbol} ETF 1-year change): {proxy_growth_pct:.1f}% "
+                f"— a market proxy, not industry revenue CAGR."
+                if proxy_growth_pct is not None
+                else "No sector growth proxy available for this sector; growth not estimated."
+            ),
+            (
+                f"Competitive Moat: {moat_rating} (heuristic score {moat_score}/100 from "
+                f"{', '.join(moat_inputs) or 'no inputs'})."
+            ),
+            f"Industry Lifecycle: {lifecycle.replace('_', ' ').title()}.",
         ]
-
         summary_text = (
-            f"Industry Intelligence Agent analyzed trends for {ticker} in the {sector} ({industry}) sector. "
-            f"Sector growth rate is projected at {industry_cagr:.1f}% CAGR with a '{moat_rating}' competitive moat. "
-            f"Industry Health Score stands at {industry_health_score}/100 driven by strong ecosystem tailwinds."
+            f"Industry Intelligence for {ticker} ({sector or 'unknown sector'}): "
+            f"proxy growth {proxy_growth_pct if proxy_growth_pct is not None else 'unavailable'}"
+            f"{'%' if proxy_growth_pct is not None else ''}, moat {moat_rating}"
+            f"{f' ({moat_score}/100)' if moat_score is not None else ''}, "
+            f"health {industry_health_score if industry_health_score is not None else 'unavailable'}/100."
         )
-
         data_payload = {
             "ticker": ticker,
             "sector": sector,
             "industry": industry,
-            "estimated_industry_cagr_pct": industry_cagr,
+            "sector_growth_proxy_pct": proxy_growth_pct,
+            "sector_growth_proxy_symbol": proxy_symbol,
+            "sector_growth_proxy_note": "Sector ETF 1-year price change; not industry revenue CAGR.",
+            "estimated_industry_cagr_pct": None,
             "lifecycle_phase": lifecycle,
             "competitive_moat": {
                 "rating": moat_rating,
                 "score": moat_score,
-                "switching_costs": "VERY_HIGH" if moat_score > 75 else "MODERATE",
-                "network_effects": "STRONG" if moat_score > 80 else "NEUTRAL",
-                "intangibles_and_ip": "DEFENSIBLE"
+                "heuristic_inputs": moat_inputs,
+                "formula": "gross margin, operating margin, ROE, FCF margin; up to 25 pts each",
             },
             "industry_health_score": industry_health_score,
-            "secular_tailwinds": tailwinds,
-            "secular_headwinds": headwinds,
-            "market_concentration": "HIGH_OLIGOPOLISTIC" if moat_score > 75 else "COMPETITIVE"
         }
-
         context.set_shared("industry_intelligence", data_payload)
-
         return AgentResult(
             agent_id=self.agent_id,
             agent_name=self.name,
             status="COMPLETED",
-            confidence_score=0.90,
+            confidence_score=confidence,
+            confidence_basis=basis,
             summary=summary_text,
             data=data_payload,
-            key_insights=insights
+            key_insights=insights,
         )

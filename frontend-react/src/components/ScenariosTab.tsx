@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { fetchScenarioDetail, fetchScenarioHistory, runScenario } from '../services/api';
+import { fetchScenarioDetail, fetchScenarioHistory, runScenario, runMonteCarlo } from '../services/api';
 import type { MetricShockItem, ScenarioResult } from '../types';
 import {
   AlertOctagon,
@@ -227,6 +227,19 @@ export const ScenariosTab: React.FC<ScenariosTabProps> = ({ selectedTicker }) =>
       ]
     : [];
 
+  const [mcResult, setMcResult] = useState<any>(null);
+  const [mcLoading, setMcLoading] = useState(false);
+  const [mcShock, setMcShock] = useState(0);
+  const handleMonteCarlo = async () => {
+    setMcLoading(true);
+    try {
+      setMcResult(await runMonteCarlo({ ticker: selectedTicker, quarters: 12, paths: 10000, shock_revenue_pct: mcShock }));
+    } catch {
+      setMcResult(null);
+    } finally {
+      setMcLoading(false);
+    }
+  };
   const severityBadgeClass =
     SEVERITY_BADGE_STYLES[result?.impacts?.overall_impact_severity || 'MODERATE'] ||
     SEVERITY_BADGE_STYLES.MODERATE;
@@ -249,6 +262,54 @@ export const ScenariosTab: React.FC<ScenariosTabProps> = ({ selectedTicker }) =>
         <span className="clay-badge bg-rose-100 text-rose-800 text-xs">
           Target: {selectedTicker}
         </span>
+      </div>
+
+
+      {/* Monte Carlo simulation (Phase 5) */}
+      <div className="clay-card p-6">
+        <h3 className="text-sm font-bold text-slate-700 uppercase tracking-wider mb-3">
+          Monte Carlo Simulation — {selectedTicker} (12 quarters, 10,000 paths)
+        </h3>
+        <div className="flex flex-wrap items-center gap-3 mb-3">
+          <label className="text-xs text-slate-600">
+            Revenue shock % (first year):
+            <input
+              type="number"
+              value={mcShock}
+              onChange={(e) => setMcShock(Number(e.target.value))}
+              className="ml-2 w-24 rounded-lg border border-slate-200 px-2 py-1 text-xs"
+            />
+          </label>
+          <button
+            type="button"
+            onClick={handleMonteCarlo}
+            disabled={mcLoading}
+            className="clay-btn clay-btn-primary py-2 px-4 text-xs font-bold"
+          >
+            {mcLoading ? 'Simulating…' : 'Run Monte Carlo'}
+          </button>
+        </div>
+        {mcResult?.available ? (
+          <div className="text-xs text-slate-700 space-y-2">
+            <p>
+              Final quarterly revenue percentiles: p5 {formatCompactCurrency(mcResult.final_revenue_percentiles.p5)} ·
+              p25 {formatCompactCurrency(mcResult.final_revenue_percentiles.p25)} ·
+              p50 {formatCompactCurrency(mcResult.final_revenue_percentiles.p50)} ·
+              p75 {formatCompactCurrency(mcResult.final_revenue_percentiles.p75)} ·
+              p95 {formatCompactCurrency(mcResult.final_revenue_percentiles.p95)}
+            </p>
+            <p>
+              Probability revenue ends below start: {(mcResult.probability_revenue_below_start * 100).toFixed(1)}%.
+              Parameters: mean growth {(mcResult.parameters.mean_quarterly_growth * 100).toFixed(2)}%/qtr,
+              volatility {(mcResult.parameters.growth_std * 100).toFixed(1)}% ({mcResult.parameters.source}).
+            </p>
+            <p className="text-[11px] text-slate-500">{mcResult.note}</p>
+          </div>
+        ) : (
+          <p className="text-xs text-slate-500">
+            {mcResult?.reason || 'Run the simulation to see the distribution of outcomes under stated assumptions — not a forecast.'}
+          </p>
+        )}
       </div>
 
       {/* Scenario Type Selection */}

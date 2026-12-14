@@ -82,6 +82,8 @@ export const fetchPredictionHistory = async (ticker: string) =>
   (await api.get(`/api/predictions/${ticker}`)).data;
 
 export const fetchScenarioTypes = async () => (await api.get('/api/scenarios/types')).data;
+export const runMonteCarlo = async (payload: { ticker: string; quarters?: number; paths?: number; shock_revenue_pct?: number }) =>
+  (await api.post('/api/scenarios/monte-carlo', payload)).data;
 export const runScenario = async (payload: {
   ticker: string;
   scenario_type: string;
@@ -116,6 +118,8 @@ export const explainRecommendation = async (payload: {
 
 export const explainMlForecast = async (ticker: string) =>
   (await api.get(`/api/explainability/ml-forecast/${ticker}`)).data;
+export const getMlForecast = async (ticker: string) =>
+  (await api.get(`/api/predictions/ml-forecast/${ticker}`)).data;
 
 export const runImpactAssessment = async (ticker: string, include_sample: boolean = false) =>
   (await api.post('/api/impact-assessment/run', { ticker, include_sample })).data;
@@ -130,3 +134,21 @@ export const fetchCrewAiStatus = async () => (await api.get('/api/crewai/status'
 
 export const fetchTraceability = async (ticker: string) =>
   (await api.get(`/api/explainability/traceability/${ticker}`)).data;
+export const fetchSentiment = async (ticker: string) =>
+  (await api.get(`/api/market-intelligence/sentiment/${ticker}`)).data;
+export const explainPhase2 = async (model: string, ticker: string) =>
+  (await api.get(`/api/explainability/phase2/${model}/${ticker}`)).data;
+export const fetchWatchlist = async () => (await api.get('/api/watchlist')).data;
+export const addWatchlist = async (ticker: string, note?: string) =>
+  (await api.post('/api/watchlist', { ticker, note })).data;
+export const removeWatchlist = async (ticker: string) =>
+  (await api.delete(`/api/watchlist/${ticker}`)).data;
+export const fetchPortfolio = async () => (await api.get('/api/portfolio')).data;
+export const addHolding = async (ticker: string, weight_pct: number) =>
+  (await api.post('/api/portfolio/holdings', { ticker, weight_pct })).data;
+export const removeHolding = async (ticker: string) =>
+  (await api.delete(`/api/portfolio/holdings/${ticker}`)).data;
+export const compareCompanies = async (tickers: string) =>
+  (await api.get(`/api/compare?tickers=${encodeURIComponent(tickers)}`)).data;
+export const fetchReport = async (ticker: string) =>
+  (await api.get(`/api/reports/${ticker}`)).data;

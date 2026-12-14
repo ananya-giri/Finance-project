@@ -16,6 +16,7 @@ import { RecommendationsTab } from './components/RecommendationsTab';
 import { ExplainabilityTab } from './components/ExplainabilityTab';
 import { ImpactTab } from './components/ImpactTab';
 import { ChatTab } from './components/ChatTab';
+import { PortfolioTab } from './components/PortfolioTab';
 import { fetchHealth, fetchCompanies, fetchDocuments, fetchSchedulerStatus } from './services/api';
 
 export function App() {
@@ -143,6 +144,10 @@ export function App() {
 
           {currentTab === 'chat' && (
             <ChatTab selectedTicker={selectedTicker} />
+          )}
+
+          {currentTab === 'portfolio' && (
+            <PortfolioTab selectedTicker={selectedTicker} />
           )}
         </main>
       </div>

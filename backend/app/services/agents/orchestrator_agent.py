@@ -80,22 +80,22 @@ class OrchestratorAgent(BaseAgent):
         geo_agent = AgentRegistry.get_agent("GEOPOLITICAL_RISK") or GeopoliticalRiskAgent()
         ind_agent = AgentRegistry.get_agent("INDUSTRY_INTELLIGENCE") or IndustryIntelligenceAgent()
 
-        # Run Phase 1
-        res_fin = fin_agent.run(context)
-        traces.append(res_fin.to_dict())
-        log_message(fin_agent.name, "Orchestrator", f"Historical analysis completed. Composite score: {res_fin.data.get('scorecard', {}).get('composite_financial_score', 'N/A')}/100.")
-
-        res_econ = econ_agent.run(context)
-        traces.append(res_econ.to_dict())
-        log_message(econ_agent.name, "Orchestrator", f"Macro intelligence completed. Regime: {res_econ.data.get('macro_regime', 'N/A')}.")
-
-        res_geo = geo_agent.run(context)
-        traces.append(res_geo.to_dict())
-        log_message(geo_agent.name, "Orchestrator", f"Geopolitical evaluation completed. GRI: {res_geo.data.get('geopolitical_risk_index', 'N/A')}/100.")
-
-        res_ind = ind_agent.run(context)
-        traces.append(res_ind.to_dict())
-        log_message(ind_agent.name, "Orchestrator", f"Industry dynamics completed. Moat: {res_ind.data.get('competitive_moat', {}).get('rating', 'N/A')}.")
+        # Run Phase 1 in parallel (Phase 4): independent agents, each with
+        # its own DB session, shared blackboard, per-agent timeout. One
+        # agent failing/timing out does not block the others.
+        phase1_start = time.perf_counter()
+        phase1_results = _run_parallel(
+            [fin_agent, econ_agent, geo_agent, ind_agent], context
+        )
+        phase1_ms = int((time.perf_counter() - phase1_start) * 1000)
+        res_fin, res_econ, res_geo, res_ind = phase1_results
+        for res in phase1_results:
+            traces.append(res.to_dict())
+        log_message(fin_agent.name, "Orchestrator", f"Historical analysis {res_fin.status}. Composite score: {res_fin.data.get('scorecard', {}).get('composite_financial_score', 'N/A')}/100.")
+        log_message(econ_agent.name, "Orchestrator", f"Macro intelligence {res_econ.status}. Regime: {res_econ.data.get('macro_regime', 'N/A')}.")
+        log_message(geo_agent.name, "Orchestrator", f"Geopolitical evaluation {res_geo.status}. GRI: {res_geo.data.get('geopolitical_risk_index', 'N/A')}/100.")
+        log_message(ind_agent.name, "Orchestrator", f"Industry dynamics {res_ind.status}. Moat: {res_ind.data.get('competitive_moat', {}).get('rating', 'N/A')}.")
+        log_message("Orchestrator", "Phase 1 Agents", f"Phase 1 parallel wall time {phase1_ms}ms (sum of agent times {sum(r.execution_time_ms for r in phase1_results)}ms).")
 
         # -------------------------------------------------------------
         # PHASE 2: Predictive Forecasting & Multi-Scenario Projections
@@ -132,20 +132,29 @@ class OrchestratorAgent(BaseAgent):
         # -------------------------------------------------------------
         total_time_ms = int((time.perf_counter() - start_time) * 1000)
         consensus_stance = res_recom.data.get("strategic_stance", "HOLD")
-        confidence = res_recom.data.get("conviction_index", 75.0) / 100.0
+        base_confidence = res_recom.data.get("conviction_index", 50.0) / 100.0
+        all_results = [res_fin, res_econ, res_geo, res_ind, res_fc, res_recom, res_exp]
+        consensus = _consensus(all_results, base_confidence)
+        confidence = consensus["adjusted_confidence"]
+        run_status = "PARTIAL" if consensus["failed_agents"] else "COMPLETED"
 
         executive_summary = (
             f"Multi-Agent Orchestration completed for {ticker} in {total_time_ms}ms across 7 specialized AI agents. "
             f"The unified consensus stance is '{consensus_stance.replace('_', ' ')}' with an epistemic conviction of {confidence*100:.1f}%. "
-            f"Historical financials indicate strong capital efficiency (Score: {res_fin.data.get('scorecard', {}).get('composite_financial_score', 70)}/100), "
-            f"which offsets external geopolitical risk (GRI: {res_geo.data.get('geopolitical_risk_index', 35)}/100) and yields projected Base 3-year Revenue CAGR of "
-            f"{res_fc.data.get('scenarios', {}).get('base_case', {}).get('assumed_growth_cagr_pct', 8.0):.1f}%."
+            f"Financial score: {res_fin.data.get('scorecard', {}).get('composite_financial_score', 'unavailable')}/100, "
+            f"geopolitical risk GRI: {res_geo.data.get('geopolitical_risk_index', 'unavailable')}/100, "
+            f"projected Base 3-year Revenue CAGR: "
+            f"{res_fc.data.get('scenarios', {}).get('base_case', {}).get('assumed_growth_cagr_pct', 'unavailable')}%. "
+            f"Agent disagreement {consensus['disagreement']:.2f}, "
+            f"{len(consensus['failed_agents'])} agent(s) failed."
         )
 
         dossier_payload = {
             "run_id": run_id,
             "ticker": ticker,
-            "status": "COMPLETED",
+            "status": run_status,
+            "consensus": consensus,
+            "phase1_parallel_ms": phase1_ms,
             "consensus_stance": consensus_stance,
             "conviction_score": round(confidence * 100.0, 1),
             "total_execution_ms": total_time_ms,
@@ -170,7 +179,7 @@ class OrchestratorAgent(BaseAgent):
             run_record = OrchestrationRun(
                 run_id=run_id,
                 ticker=ticker,
-                status="COMPLETED",
+                status=run_status,
                 consensus_stance=consensus_stance,
                 confidence_score=confidence,
                 executive_summary=executive_summary,
@@ -206,18 +215,154 @@ class OrchestratorAgent(BaseAgent):
         return AgentResult(
             agent_id=self.agent_id,
             agent_name=self.name,
-            status="COMPLETED",
+            status=run_status,
             confidence_score=confidence,
+            confidence_basis=consensus["basis"],
             execution_time_ms=total_time_ms,
             summary=executive_summary,
             data=dossier_payload,
             key_insights=[
                 f"Consensus Stance: {consensus_stance.replace('_', ' ')} (Conviction: {confidence*100:.1f}%).",
-                f"Multi-Agent Execution: All 7 specialized AI agents completed without critical error in {total_time_ms}ms.",
-                "Inter-Agent Alignment: High signal correlation between historical compounding and industry moat tailwinds.",
+                f"Multi-Agent Execution: {7 - len(consensus['failed_agents'])}/7 agents completed in {total_time_ms}ms (Phase 1 parallel {phase1_ms}ms).",
+                f"Inter-Agent Disagreement: {consensus['disagreement']:.2f} (confidence-weighted signal spread; higher = agents disagree more).",
                 "Primary Strategic Mandate: Organic R&D reinvestment prioritized with targeted supply chain near-shoring."
             ]
         )
+
+
+
+_AGENT_TIMEOUT_S = 30.0
+
+
+def _run_parallel(agents, context):
+    """Run independent agents concurrently with isolated DB sessions.
+
+    Each agent gets its own session (SQLAlchemy sessions are not
+    thread-safe) and shares the blackboard dict. Timeout or exception in
+    one agent yields a FAILED AgentResult for that agent only.
+    """
+    from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
+
+    from backend.app.database import SessionLocal
+
+    def _one(agent):
+        session = SessionLocal()
+        try:
+            agent_context = AgentContext(
+                ticker=context.ticker,
+                db=session,
+                parameters=dict(context.parameters),
+                shared_memory=context.shared_memory,
+                run_id=context.run_id,
+            )
+            return agent.run(agent_context)
+        finally:
+            session.close()
+
+    results = [None] * len(agents)
+    with ThreadPoolExecutor(max_workers=len(agents)) as pool:
+        futures = {pool.submit(_one, agent): i for i, agent in enumerate(agents)}
+        for future, index in futures.items():
+            agent = agents[index]
+            try:
+                results[index] = future.result(timeout=_AGENT_TIMEOUT_S)
+            except FutureTimeout:
+                results[index] = AgentResult(
+                    agent_id=agent.agent_id,
+                    agent_name=agent.name,
+                    status="FAILED",
+                    confidence_score=0.0,
+                    summary=f"Agent timed out after {_AGENT_TIMEOUT_S:.0f}s; other agents continued.",
+                    error="timeout",
+                    confidence_basis="timeout — no evidence produced",
+                )
+            except Exception as exc:  # run() already contains errors; belt-and-braces
+                results[index] = AgentResult(
+                    agent_id=agent.agent_id,
+                    agent_name=agent.name,
+                    status="FAILED",
+                    confidence_score=0.0,
+                    summary=f"Agent failed: {exc}",
+                    error=str(exc),
+                    confidence_basis="failure — no evidence produced",
+                )
+    return results
+
+
+def _agent_signal(result) -> Optional[float]:
+    """Directional signal in [-1, 1] from an agent result, or None."""
+    data = result.data or {}
+    score = (data.get("scorecard") or {}).get("composite_financial_score")
+    if score is not None:
+        return max(-1.0, min(1.0, (float(score) - 50.0) / 50.0))
+    gri = data.get("geopolitical_risk_index")
+    if gri is not None:
+        return max(-1.0, min(1.0, (50.0 - float(gri)) / 50.0))
+    health = data.get("industry_health_score")
+    if health is not None:
+        return max(-1.0, min(1.0, (float(health) - 50.0) / 50.0))
+    cagr = ((data.get("scenarios") or {}).get("base_case") or {}).get("assumed_growth_cagr_pct")
+    if cagr is not None:
+        return max(-1.0, min(1.0, float(cagr) / 15.0))
+    stance = data.get("strategic_stance")
+    if stance:
+        return {"STRONG_BUY": 1.0, "BUY": 0.6, "HOLD": 0.0,
+                "REDUCE": -0.6, "SELL": -1.0}.get(str(stance).upper(), 0.0)
+    regime = str(data.get("macro_regime", "")).upper()
+    if regime:
+        if any(w in regime for w in ("EXPANSION", "GROWTH", "BULL", "EASING")):
+            return 0.4
+        if any(w in regime for w in ("CONTRACTION", "RECESSION", "BEAR", "TIGHTENING", "STAGFLATION")):
+            return -0.4
+        return 0.0
+    return None
+
+
+def _consensus(results, base_confidence: float) -> Dict[str, Any]:
+    """Confidence-weighted consensus with disagreement penalty (Phase 4)."""
+    import math
+
+    signals = []
+    failed = []
+    for result in results:
+        if result.status == "FAILED":
+            failed.append(result.agent_id)
+            continue
+        signal = _agent_signal(result)
+        if signal is not None:
+            signals.append({
+                "agent_id": result.agent_id,
+                "signal": round(signal, 3),
+                "confidence": result.confidence_score,
+            })
+    if signals:
+        weights = [max(0.05, s["confidence"]) for s in signals]
+        mean = sum(s["signal"] * w for s, w in zip(signals, weights)) / sum(weights)
+        variance = sum(w * (s["signal"] - mean) ** 2 for s, w in zip(signals, weights)) / sum(weights)
+        disagreement = round(math.sqrt(variance), 3)
+    else:
+        mean, disagreement = 0.0, 1.0
+    mean_confidence = (
+        sum(r.confidence_score for r in results) / len(results) if results else 0.0
+    )
+    adjusted = base_confidence
+    adjusted *= 0.5 + 0.5 * mean_confidence          # evidence quality
+    adjusted *= 1.0 - 0.35 * min(1.0, disagreement)  # disagreement penalty
+    adjusted *= 1.0 - 0.12 * len(failed)             # failure penalty
+    adjusted = round(max(0.05, min(0.95, adjusted)), 4)
+    return {
+        "signals": signals,
+        "weighted_mean_signal": round(mean, 3),
+        "disagreement": disagreement,
+        "mean_agent_confidence": round(mean_confidence, 4),
+        "failed_agents": failed,
+        "base_confidence": round(base_confidence, 4),
+        "adjusted_confidence": adjusted,
+        "basis": (
+            f"base {base_confidence:.2f} x evidence-quality x (1-0.35xdisagreement "
+            f"{disagreement}) x failure penalty ({len(failed)} failed)"
+        ),
+    }
 
 
 # ============================================================================

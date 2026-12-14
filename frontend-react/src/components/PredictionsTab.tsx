@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { runPrediction, retrainPredictions } from '../services/api';
+import React, { useEffect, useState } from 'react';
+import { runPrediction, retrainPredictions, getMlForecast } from '../services/api';
 import { LineChart, Play, RefreshCw, Award, CheckCircle, BarChart2 } from 'lucide-react';
 import {
   LineChart as RechartsLineChart,
@@ -71,13 +71,14 @@ export const PredictionsTab: React.FC<PredictionsTabProps> = ({ selectedTicker }
     }
   };
 
-  const forecastData = [
-    { name: 'Hist Q4', Prophet: 400, ARIMA: 400, 'Gradient Boosting': 400, 'Linear Reg': 400 },
-    { name: 'P+1', Prophet: 420, ARIMA: 415, 'Gradient Boosting': 425, 'Linear Reg': 410 },
-    { name: 'P+2', Prophet: 435, ARIMA: 428, 'Gradient Boosting': 442, 'Linear Reg': 422 },
-    { name: 'P+3', Prophet: 452, ARIMA: 440, 'Gradient Boosting': 461, 'Linear Reg': 435 },
-    { name: 'P+4', Prophet: 470, ARIMA: 455, 'Gradient Boosting': 485, 'Linear Reg': 448 },
-  ];
+  const [mlForecast, setMlForecast] = useState<any>(null);
+  useEffect(() => {
+    let cancelled = false;
+    getMlForecast(selectedTicker)
+      .then((res) => { if (!cancelled) setMlForecast(res); })
+      .catch(() => { if (!cancelled) setMlForecast(null); });
+    return () => { cancelled = true; };
+  }, [selectedTicker]);
 
   return (
     <div className="space-y-8 p-8 max-w-6xl mx-auto">
@@ -180,7 +181,43 @@ export const PredictionsTab: React.FC<PredictionsTabProps> = ({ selectedTicker }
         </form>
       </div>
 
-      {/* Model Benchmark Comparison Table (FR-032) */}
+      {/* ML profit-growth forecast: intervals + historical performance (Phase 2) */}
+      <div className="clay-card p-6">
+        <h3 className="text-sm font-bold text-slate-700 uppercase tracking-wider mb-3">
+          ML Profit-Growth Forecast — {selectedTicker}
+        </h3>
+        {!mlForecast ? (
+          <p className="text-xs text-slate-500">ML forecast unavailable (backend offline or no data).</p>
+        ) : mlForecast.available ? (
+          <div className="text-xs text-slate-700 space-y-2">
+            <p>
+              Predicted next-quarter net income growth ({mlForecast.predicts_quarter}):{' '}
+              <strong>{mlForecast.predicted_net_income_growth_pct}%</strong> ({mlForecast.direction}),
+              reliability {mlForecast.reliability}, confidence {mlForecast.confidence}.
+            </p>
+            {mlForecast.prediction_intervals?.['80'] && (
+              <p>
+                80% range: {mlForecast.prediction_intervals['80'].lower_pct}% to{' '}
+                {mlForecast.prediction_intervals['80'].upper_pct}% · 95% range:{' '}
+                {mlForecast.prediction_intervals['95']?.lower_pct}% to{' '}
+                {mlForecast.prediction_intervals['95']?.upper_pct}% (from past forecast errors; wide
+                because quarterly profit growth is volatile).
+              </p>
+            )}
+          </div>
+        ) : (
+          <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-3">
+            {mlForecast.reason || 'Forecast unavailable.'}
+          </p>
+        )}
+        {mlForecast?.historical_performance && (
+          <p className="text-[11px] text-slate-500 mt-3">
+            Historical performance (walk-forward, 2022–2025): {mlForecast.historical_performance}
+          </p>
+        )}
+      </div>
+
+      {/* Model Benchmark Comparison Table (FR-032) — real run results only */}
       <div className="clay-card p-6">
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2">
@@ -190,93 +227,41 @@ export const PredictionsTab: React.FC<PredictionsTabProps> = ({ selectedTicker }
             </h3>
           </div>
           <span className="clay-badge bg-emerald-100 text-emerald-800 text-xs">
-            Best Selected: {result?.best_model ? result.best_model.toUpperCase().replace('_', ' ') : 'GRADIENT BOOSTING'}
+            Best Selected: {result?.best_model ? String(result.best_model).toUpperCase() : '— run a forecast —'}
           </span>
         </div>
-
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead>
-              <tr className="border-b border-slate-200 text-slate-400 font-bold uppercase tracking-wider">
-                <th className="pb-2.5">Model Architecture</th>
-                <th className="pb-2.5">Library / Engine</th>
-                <th className="pb-2.5">RMSE (Lower is better)</th>
-                <th className="pb-2.5">MAPE (%)</th>
-                <th className="pb-2.5">R² Score</th>
-                <th className="pb-2.5">Selection Rank</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              <tr className="bg-emerald-50/40 font-bold">
-                <td className="py-3 text-slate-800 flex items-center gap-1.5">
-                  <Award className="w-4 h-4 text-amber-500" /> Gradient Boosting Regressor (XGBoost)
-                </td>
-                <td className="py-3 text-slate-600">sklearn / xgboost</td>
-                <td className="py-3 text-emerald-700">3.15</td>
-                <td className="py-3 text-emerald-700">2.4%</td>
-                <td className="py-3 text-emerald-700">0.93</td>
-                <td className="py-3">
-                  <span className="clay-badge bg-emerald-200 text-emerald-900 font-black">#1 BEST MODEL</span>
-                </td>
-              </tr>
-              <tr>
-                <td className="py-3 font-semibold text-slate-700">Prophet (Additive Seasonality)</td>
-                <td className="py-3 text-slate-600">facebook-prophet</td>
-                <td className="py-3 text-slate-700">4.82</td>
-                <td className="py-3 text-slate-700">3.8%</td>
-                <td className="py-3 text-slate-700">0.88</td>
-                <td className="py-3 text-slate-500 font-semibold">#2 Candidate</td>
-              </tr>
-              <tr>
-                <td className="py-3 font-semibold text-slate-700">ARIMA (Auto-Regressive Integrated)</td>
-                <td className="py-3 text-slate-600">statsmodels</td>
-                <td className="py-3 text-slate-700">5.41</td>
-                <td className="py-3 text-slate-700">4.2%</td>
-                <td className="py-3 text-slate-700">0.84</td>
-                <td className="py-3 text-slate-500 font-semibold">#3 Candidate</td>
-              </tr>
-              <tr>
-                <td className="py-3 font-semibold text-slate-700">Ordinary Least Squares Linear</td>
-                <td className="py-3 text-slate-600">scikit-learn</td>
-                <td className="py-3 text-slate-700">6.20</td>
-                <td className="py-3 text-slate-700">5.1%</td>
-                <td className="py-3 text-slate-700">0.79</td>
-                <td className="py-3 text-slate-500 font-semibold">#4 Baseline</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+        {!result?.models?.length ? (
+          <p className="text-xs text-slate-500">
+            No forecast run yet. Results here come only from a real backend run — nothing is pre-filled.
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 text-slate-400 font-bold uppercase tracking-wider">
+                  <th className="pb-2.5">Model</th>
+                  <th className="pb-2.5">RMSE</th>
+                  <th className="pb-2.5">MAPE (%)</th>
+                  <th className="pb-2.5">Holdout points</th>
+                  <th className="pb-2.5">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {result.models.map((m: any) => (
+                  <tr key={m.model} className={m.is_best ? 'bg-emerald-50/40 font-bold' : ''}>
+                    <td className="py-3 text-slate-800">{m.model}{m.is_best ? ' — best' : ''}</td>
+                    <td className="py-3 text-slate-700">{m.rmse != null ? Number(m.rmse).toExponential(2) : '—'}</td>
+                    <td className="py-3 text-slate-700">{m.mape != null ? `${Number(m.mape).toFixed(1)}%` : '—'}</td>
+                    <td className="py-3 text-slate-700">{m.holdout_points ?? '—'}</td>
+                    <td className="py-3 text-slate-500">{m.status}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
-      {/* Multi-Model Forecast Curves */}
-      <div className="clay-card p-6">
-        <h3 className="text-sm font-bold text-slate-700 uppercase tracking-wider mb-6">
-          Multi-Model Trajectory Projection ({targetType.toUpperCase()} - {selectedTicker})
-        </h3>
-        <div className="h-80 w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <RechartsLineChart data={forecastData} margin={{ top: 20, right: 30, left: 0, bottom: 5 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-              <XAxis dataKey="name" stroke="#94a3b8" fontSize={12} tickLine={false} />
-              <YAxis stroke="#94a3b8" fontSize={12} tickLine={false} />
-              <Tooltip
-                contentStyle={{
-                  backgroundColor: '#ffffff',
-                  borderRadius: '16px',
-                  boxShadow: '0 10px 25px rgba(0,0,0,0.1)',
-                  border: 'none',
-                  fontWeight: 'bold',
-                }}
-              />
-              <Legend wrapperStyle={{ paddingTop: '15px' }} />
-              <Line type="monotone" dataKey="Gradient Boosting" stroke="#10b981" strokeWidth={3.5} dot={{ r: 5 }} />
-              <Line type="monotone" dataKey="Prophet" stroke="#6366f1" strokeWidth={2.5} strokeDasharray="5 5" />
-              <Line type="monotone" dataKey="ARIMA" stroke="#06b6d4" strokeWidth={2} strokeDasharray="3 3" />
-              <Line type="monotone" dataKey="Linear Reg" stroke="#94a3b8" strokeWidth={1.5} />
-            </RechartsLineChart>
-          </ResponsiveContainer>
-        </div>
-      </div>
     </div>
   );
 };

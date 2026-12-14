@@ -1,6 +1,6 @@
 import logging
 from typing import Dict, Any, List, Optional
-from backend.app.services.agents.base_agent import BaseAgent, AgentContext, AgentResult
+from backend.app.services.agents.base_agent import BaseAgent, AgentContext, AgentResult, evidence_confidence
 from backend.app.models.company import Company
 from backend.app.models.structured_metrics import StructuredMetric
 from backend.app.models.financial_statement import FinancialStatement
@@ -226,7 +226,8 @@ class FinancialAnalysisAgent(BaseAgent):
             agent_id=self.agent_id,
             agent_name=self.name,
             status="COMPLETED",
-            confidence_score=0.95 if company.has_five_year_history else 0.85,
+            confidence_score=evidence_confidence(len(metrics), 5),
+            confidence_basis=f"{len(metrics)} annual periods analyzed of 5 expected",
             summary=summary_text,
             data=data_payload,
             key_insights=insights

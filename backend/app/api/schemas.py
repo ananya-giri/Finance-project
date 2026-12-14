@@ -154,6 +154,14 @@ class ScenarioRunRequest(BaseModel):
     scenario_type: str = Field(..., description="CURRENCY_FLUCTUATION, TARIFF_INCREASE, INTEREST_RATE_CHANGE, SUPPLY_CHAIN_DISRUPTION, MARKET_DOWNTURN")
     parameters: Optional[Dict[str, Any]] = Field(default_factory=dict, description="Scenario-specific shock parameters")
 
+class MonteCarloRequest(BaseModel):
+    ticker: str
+    quarters: int = 12
+    paths: int = 10000
+    shock_revenue_pct: float = 0.0
+    seed: int = 42
+
+
 class MetricShockItem(BaseModel):
     baseline: float
     delta: float
@@ -355,6 +363,8 @@ class MarketEventItem(BaseModel):
     impact_category: str
     severity: str
     sentiment: str
+    sentiment_score: Optional[float] = None
+    sentiment_method: Optional[str] = None
     confidence_score: float
     source: str
     source_url: Optional[str] = None
@@ -434,6 +444,9 @@ class EvidenceItem(BaseModel):
     chunk_index: int
     text: str
     similarity_score: float
+    bm25_score: Optional[float] = None
+    vector_rank: Optional[int] = None
+    bm25_rank: Optional[int] = None
     metadata: Dict[str, Any]
 
 class RAGSearchResponse(BaseModel):
@@ -554,6 +567,8 @@ class OrchestrationRunResponse(BaseModel):
     timestamp: str
     executive_summary: str
     agent_findings: Dict[str, Any]
+    consensus: Optional[Dict[str, Any]] = None
+    phase1_parallel_ms: Optional[int] = None
     inter_agent_messages: List[Dict[str, Any]]
     orchestrator_metadata: Dict[str, Any]
 

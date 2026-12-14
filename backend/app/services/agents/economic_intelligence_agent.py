@@ -1,6 +1,6 @@
 import logging
 from typing import Dict, Any, List, Optional
-from backend.app.services.agents.base_agent import BaseAgent, AgentContext, AgentResult
+from backend.app.services.agents.base_agent import BaseAgent, AgentContext, AgentResult, evidence_confidence
 from backend.app.models.market_intelligence import EconomicIndicator
 from backend.app.models.company import Company
 
@@ -165,7 +165,13 @@ class EconomicIntelligenceAgent(BaseAgent):
             agent_id=self.agent_id,
             agent_name=self.name,
             status="COMPLETED",
-            confidence_score=0.92,
+            confidence_score=evidence_confidence(
+                sum(1 for i in indicators if "stale" not in (i.source or "")), 28
+            ),
+            confidence_basis=(
+                f"{sum(1 for i in indicators if 'stale' not in (i.source or ''))}/28 indicators live, "
+                f"{sum(1 for i in indicators if 'stale' in (i.source or ''))} stale-marked"
+            ),
             summary=summary_text,
             data=data_payload,
             key_insights=insights

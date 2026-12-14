@@ -1,0 +1,16 @@
+{
+  "intervals": {
+    "80": {
+      "lower_offset": -1.2861993414423791,
+      "upper_offset": 1.418322459798584,
+      "empirical_coverage": 0.7936043473717211
+    },
+    "95": {
+      "lower_offset": -7.627632010097032,
+      "upper_offset": 6.164462872012432,
+      "empirical_coverage": 0.9493154979621695
+    }
+  },
+  "historical_performance": "Profit-growth model: walk-forward MAE 1.42-1.45 vs 1.45 for guessing zero growth, R2 0.04-0.06, direction right ~57-61% (2022-2025 folds). 80% interval covered 79.4% of outcomes, 95% interval 94.9%. Weak signal \u2014 rough direction only.",
+  "source": "ml/phase2_forecasting.py, 2026-12-14, seed 42"
+}

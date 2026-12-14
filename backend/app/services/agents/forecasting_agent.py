@@ -1,6 +1,6 @@
 import logging
 from typing import Dict, Any, List, Optional
-from backend.app.services.agents.base_agent import BaseAgent, AgentContext, AgentResult
+from backend.app.services.agents.base_agent import BaseAgent, AgentContext, AgentResult, evidence_confidence
 from backend.app.models.company import Company
 from backend.app.models.structured_metrics import StructuredMetric
 
@@ -96,18 +96,25 @@ class ForecastingAgent(BaseAgent):
             hist_cagr = 0.0
             derived.append("historical_cagr_unavailable_assumed_0")
 
-        # Incorporate Industry Growth & Macro Drag
-        ind_growth = 10.0
-        if ind_data:
-            ind_growth = ind_data.get("estimated_industry_cagr_pct", 10.0)
+        # Industry growth proxy (sector ETF 1-year change, Phase 4).
+        # Capped because a market proxy is not a revenue CAGR; when the
+        # proxy is unavailable the base case uses historical CAGR only.
+        ind_proxy = ind_data.get("sector_growth_proxy_pct") if ind_data else None
+        if ind_proxy is not None:
+            ind_growth = max(-5.0, min(15.0, float(ind_proxy)))
+            derived.append("industry_growth_from_sector_etf_proxy_capped")
+        else:
+            ind_growth = None
+            derived.append("industry_growth_proxy_unavailable_hist_only")
 
         macro_drag = 0.0
         if econ_data and econ_data.get("macro_regime") == "RESTRICTIVE_HAWKISH":
             macro_drag = 1.5 # 1.5% drag due to rate/inflation pressure
 
-        # Growth assumptions per scenario
-        # Base case combines historical CAGR + industry growth tempered by macro
-        base_growth_rate = max(3.0, (hist_cagr * 0.5 + ind_growth * 0.5) - macro_drag)
+        if ind_growth is not None:
+            base_growth_rate = (hist_cagr * 0.5 + ind_growth * 0.5) - macro_drag
+        else:
+            base_growth_rate = hist_cagr - macro_drag
         bull_growth_rate = base_growth_rate + 4.5
         bear_growth_rate = max(-2.0, base_growth_rate - 6.0)
 
@@ -243,7 +250,14 @@ class ForecastingAgent(BaseAgent):
             agent_id=self.agent_id,
             agent_name=self.name,
             status="COMPLETED",
-            confidence_score=0.89,
+            confidence_score=evidence_confidence(
+                5 - len(derived), 5,
+                quality=1.0 if ml_forecast.get("available") else 0.75,
+            ),
+            confidence_basis=(
+                f"{5 - len(derived)}/5 baseline inputs from data; "
+                f"ML forecast {'available' if ml_forecast.get('available') else 'unavailable/suppressed'}"
+            ),
             summary=summary_text,
             data=data_payload,
             key_insights=insights

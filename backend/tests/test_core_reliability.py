@@ -261,3 +261,160 @@ class CoreReliabilityTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Phase3SentimentTests(unittest.TestCase):
+    def test_lexicon_fallback_is_labelled(self):
+        from backend.app.services.sentiment_service import _lexicon_one
+
+        result = _lexicon_one("Record profit growth beats expectations")
+        self.assertEqual(result["method"], "lexicon_fallback")
+        self.assertEqual(result["label"], "POSITIVE")
+
+    def test_ticker_sentiment_excludes_sample_and_reports_empty(self):
+        from backend.app.services.sentiment_service import ticker_sentiment
+
+        db = make_session()
+        result = ticker_sentiment(db, "AAPL")
+        self.assertFalse(result["available"])
+        self.assertEqual(result["events"], 0)
+
+
+class Phase4AgentTests(unittest.TestCase):
+    def test_evidence_confidence_scales_with_coverage(self):
+        from backend.app.services.agents.base_agent import evidence_confidence
+
+        self.assertLess(evidence_confidence(1, 5), evidence_confidence(5, 5))
+        self.assertLess(evidence_confidence(5, 5, quality=0.5), evidence_confidence(5, 5))
+
+    def test_consensus_penalises_disagreement_and_failure(self):
+        from backend.app.services.agents.base_agent import AgentResult
+        from backend.app.services.agents.orchestrator_agent import _consensus
+
+        def result(agent_id, score, status="COMPLETED"):
+            return AgentResult(
+                agent_id=agent_id, agent_name=agent_id, status=status,
+                confidence_score=0.9,
+                data={"scorecard": {"composite_financial_score": score}},
+            )
+
+        agree = _consensus([result("A", 80), result("B", 82)], 0.8)
+        disagree = _consensus([result("A", 95), result("B", 5)], 0.8)
+        failed = _consensus([result("A", 80), result("B", 82, "FAILED")], 0.8)
+        self.assertLess(disagree["adjusted_confidence"], agree["adjusted_confidence"])
+        self.assertLess(failed["adjusted_confidence"], agree["adjusted_confidence"])
+        self.assertEqual(failed["failed_agents"], ["B"])
+
+
+class Phase5MonteCarloTests(unittest.TestCase):
+    def test_monte_carlo_seeded_reproducible_and_ordered(self):
+        from backend.app.services.monte_carlo import monte_carlo
+
+        db = make_session()
+        add_company(db)
+        # Quarterly history for the simulation.
+        from datetime import date as _date
+
+        comp = db.query(Company).filter(Company.ticker == "AAPL").first()
+        for i, rev in enumerate([90e9, 95e9, 92e9, 100e9, 104e9, 101e9]):
+            db.add(StructuredMetric(
+                company_id=comp.id, ticker="AAPL", period_type="QUARTERLY",
+                fiscal_period=f"2025-Q{i + 1}", period_end_date=_date(2025, 3 + i, 28),
+                revenue=rev, operating_margin=0.30,
+            ))
+        db.commit()
+        first = monte_carlo(db, "AAPL", quarters=12, paths=2000, seed=42)
+        second = monte_carlo(db, "AAPL", quarters=12, paths=2000, seed=42)
+        self.assertTrue(first["available"])
+        self.assertEqual(first["final_revenue_percentiles"], second["final_revenue_percentiles"])
+        pct = first["final_revenue_percentiles"]
+        self.assertLess(pct["p5"], pct["p50"])
+        self.assertLess(pct["p50"], pct["p95"])
+        shocked = monte_carlo(db, "AAPL", quarters=12, paths=2000, seed=42, shock_revenue_pct=-20)
+        self.assertLess(shocked["final_revenue_percentiles"]["p50"], pct["p50"])
+
+
+class Phase6HybridRagTests(unittest.TestCase):
+    def test_bm25_and_rrf_rank_keyword_match_first(self):
+        from types import SimpleNamespace
+
+        from backend.app.services.rag_service import _apply_hybrid_ranking, _bm25_scores
+
+        def item(text, sim):
+            return {
+                "chunk": SimpleNamespace(chunk_text=text),
+                "meta": {"verification_status": "VERIFIED"},
+                "similarity": sim,
+                "rank_score": sim,
+            }
+
+        items = [
+            item("general business overview and outlook", 0.80),
+            item("deferred revenue deferred revenue obligations", 0.60),
+            item("cash position and liquidity", 0.70),
+        ]
+        scores = _bm25_scores(items, ["deferred", "revenue"])
+        self.assertEqual(max(range(3), key=lambda i: scores[i]), 1)
+        _apply_hybrid_ranking(items, ["deferred", "revenue"])
+        self.assertIn("bm25_rank", items[0])
+        # Keyword-strong chunk must rise above the weakest vector match.
+        order = [it["chunk"].chunk_text[:12] for it in items]
+        self.assertLess(order.index("deferred rev"), order.index("cash positio"))
+
+
+class Phase7ExplainabilityTests(unittest.TestCase):
+    def test_attribution_sums_and_counterfactual_computed(self):
+        from backend.app.services.agents.base_agent import AgentContext
+        from backend.app.services.agents.explainability_agent import ExplainabilityAgent
+
+        context = AgentContext(ticker="AAPL", db=None)
+        context.set_shared("recommendation", {
+            "strategic_stance": "BUY",
+            "conviction_index": 73.8,
+            "component_scores": {
+                "financial_performance": 84.1,
+                "macroeconomic_climate": 68.0,
+                "geopolitical_safety": 51.0,
+                "industry_competitiveness": 79.0,
+                "forward_projections": 74.7,
+            },
+        })
+        result = ExplainabilityAgent().execute(context)
+        self.assertLess(result.data["faithfulness_gap_pts"], 0.15)
+        triggers = result.data["counterfactual_triggers"]
+        self.assertTrue(any(t["target_direction"] == "UPGRADE_TO_STRONG_BUY" for t in triggers))
+        upgrade = next(t for t in triggers if t["target_direction"] == "UPGRADE_TO_STRONG_BUY")
+        self.assertAlmostEqual(upgrade["conviction_change_needed"], 6.2, places=1)
+        # No invented margin/ROE defaults in causal text.
+        text = " ".join(step["reasoning"] for step in result.data["causal_chain"])
+        self.assertIn("unavailable", text)
+
+
+class Phase9PortfolioTests(unittest.TestCase):
+    def test_watchlist_portfolio_and_comparison(self):
+        from backend.app.models.portfolio import PortfolioHolding, WatchlistItem
+        from backend.app.services.portfolio_service import (
+            compare_companies,
+            holding_upsert,
+            portfolio_summary,
+            watchlist_add,
+            watchlist_list,
+            watchlist_remove,
+        )
+
+        db = make_session()
+        # Register portfolio tables in the in-memory DB.
+        WatchlistItem.__table__.create(db.get_bind(), checkfirst=True)
+        PortfolioHolding.__table__.create(db.get_bind(), checkfirst=True)
+        add_company(db)
+        self.assertTrue(watchlist_add(db, "aapl")["available"])
+        self.assertTrue(watchlist_add(db, "AAPL").get("already_present"))
+        self.assertEqual(len(watchlist_list(db)), 1)
+        self.assertTrue(holding_upsert(db, "AAPL", 60)["available"])
+        self.assertTrue(holding_upsert(db, "TSLA", 40)["available"])
+        summary = portfolio_summary(db)
+        self.assertTrue(summary["weights_sum_to_100"])
+        self.assertAlmostEqual(summary["concentration_hhi"], 0.52, places=2)
+        comparison = compare_companies(db, ["AAPL", "ZZZZ"])
+        self.assertEqual(comparison["companies"][1]["name"], None)
+        self.assertTrue(watchlist_remove(db, "AAPL")["available"])

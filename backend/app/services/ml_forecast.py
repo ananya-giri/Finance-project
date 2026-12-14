@@ -386,8 +386,22 @@ def build_feature_row(db, ticker: str) -> Dict[str, Any]:
     ):
         features["Gross Profit"] = float(latest.gross_margin) * float(features["Revenue"])
 
-    # No sentiment source in this database yet (Phase 3): neutral 0.5, disclosed.
-    features["Market Sentiment (0-1)"] = 0.5
+    # Phase 3: real FinBERT news sentiment when recent news exists;
+    # otherwise neutral 0.5, disclosed in the response note.
+    sentiment_value, sentiment_source = 0.5, "neutral placeholder (no recent news)"
+    try:
+        from backend.app.services.sentiment_service import ticker_sentiment
+
+        aggregate = ticker_sentiment(db, ticker)
+        if aggregate.get("available"):
+            sentiment_value = float(aggregate["mean_score_0_1"])
+            sentiment_source = (
+                f"FinBERT mean of {aggregate['events']} news events "
+                f"(last {aggregate['window_days']} days)"
+            )
+    except Exception:
+        pass
+    features["Market Sentiment (0-1)"] = sentiment_value
     features["Type (Tech/Manufacturing/Semiconductor)"] = _type_from_sector(
         company.sector, company.industry
     )
@@ -403,6 +417,7 @@ def build_feature_row(db, ticker: str) -> Dict[str, Any]:
         "inputs_from_database": from_db,
         "inputs_filled_in": len(FEATURE_COLUMNS) - from_db - 1,
         "inputs_total": len(FEATURE_COLUMNS),
+        "sentiment_source": sentiment_source,
     }
 
 
@@ -436,11 +451,9 @@ def predict_next_quarter_profit_growth(db, ticker: str) -> Dict[str, Any]:
             "inputs_filled_in": built["inputs_filled_in"],
             "inputs_total": built["inputs_total"],
             "missing_inputs": report["missing_inputs"],
-            "sentiment_note": (
-                "Market Sentiment is set to a neutral 0.5: this database has "
-                "no sentiment feed yet (Phase 3), and the model barely uses it."
-            ),
+            "sentiment_note": f"Market Sentiment input: {built.get('sentiment_source', 'neutral 0.5')}.",
             "model": dict(MODEL_INFO),
+            "historical_performance": _historical_performance(),
         }
 
         if report["severe"]:
@@ -470,6 +483,7 @@ def predict_next_quarter_profit_growth(db, ticker: str) -> Dict[str, Any]:
             logger.warning("[ML] Prediction failed for %s: %s", ticker, exc)
             return {**base, "available": False, "reason": f"prediction failed: {exc}"}
 
+        intervals = _prediction_intervals(prediction)
         return {
             **base,
             "available": True,
@@ -477,11 +491,57 @@ def predict_next_quarter_profit_growth(db, ticker: str) -> Dict[str, Any]:
             "predicted_net_income_growth_pct": round(prediction * 100.0, 2),
             "direction": "up" if prediction > 0 else "down",
             "error_bar_pct_points": round(MODEL_INFO["test_average_error"] * 100.0, 1),
+            "prediction_intervals": intervals,
             "confidence": "low",
         }
     except Exception as exc:
         logger.exception("[ML] Unexpected error for %s: %s", ticker, exc)
         return {"available": False, "reason": f"unexpected error: {exc}"}
+
+
+
+# Phase 2 (2026-12-14): prediction intervals + historical performance.
+# Offsets/coverage come from ml/phase2_forecasting.py walk-forward residuals
+# and live in forecast_intervals.json next to this module. Missing file ->
+# intervals reported unavailable, never invented.
+_INTERVALS_CACHE = None
+
+
+def _load_interval_config():
+    global _INTERVALS_CACHE
+    if _INTERVALS_CACHE is None:
+        import json
+        from pathlib import Path
+
+        path = Path(__file__).with_name("forecast_intervals.json")
+        try:
+            _INTERVALS_CACHE = json.loads(path.read_text())
+        except Exception:
+            _INTERVALS_CACHE = {}
+    return _INTERVALS_CACHE
+
+
+def _prediction_intervals(prediction: float):
+    config = _load_interval_config()
+    intervals = {}
+    for level in ("80", "95"):
+        entry = config.get("intervals", {}).get(level)
+        if entry:
+            intervals[level] = {
+                "lower_pct": round((prediction + entry["lower_offset"]) * 100.0, 1),
+                "upper_pct": round((prediction + entry["upper_offset"]) * 100.0, 1),
+                "empirical_coverage": entry.get("empirical_coverage"),
+                "note": (
+                    "Range from past forecast errors (walk-forward). "
+                    "Wide because quarterly profit growth is volatile."
+                ),
+            }
+    return intervals or None
+
+
+def _historical_performance():
+    config = _load_interval_config()
+    return config.get("historical_performance")
 
 
 def explain_ml_forecast(db, ticker: str, top_n: int = 10) -> Dict[str, Any]:

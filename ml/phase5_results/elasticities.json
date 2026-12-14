@@ -1,0 +1,97 @@
+{
+  "method": "within-company demeaned OLS, winsorised targets, seed-free closed form",
+  "caveat": "Association from time-series macro variation; not proven causation.",
+  "regressions": {
+    "rev_growth": {
+      "intercept": -4.874325239995413e-19,
+      "coefficients": {
+        "d_interest_pp": {
+          "estimate": 0.018523074624244084,
+          "std_error": 0.004421967511950334,
+          "t_stat": 4.188876235337689
+        },
+        "d_inflation_pp": {
+          "estimate": 0.029972267720189818,
+          "std_error": 0.0019268558360703324,
+          "t_stat": 15.55501307317098
+        },
+        "d_log_sp500": {
+          "estimate": 0.019154519146767333,
+          "std_error": 0.042828731448133456,
+          "t_stat": 0.4472352670534704
+        },
+        "lag_rev_growth": {
+          "estimate": -0.2402185639505471,
+          "std_error": 0.005036312146642891,
+          "t_stat": -47.697314415007455
+        }
+      },
+      "r2": 0.06410270568905985,
+      "n": 36020,
+      "residual_std": 0.3380031171045566
+    },
+    "op_margin_change": {
+      "intercept": 7.270643083518334e-19,
+      "coefficients": {
+        "d_interest_pp": {
+          "estimate": 0.006752322001277465,
+          "std_error": 0.0023524906336100868,
+          "t_stat": 2.870286455047637
+        },
+        "d_inflation_pp": {
+          "estimate": 0.00433545024313604,
+          "std_error": 0.0010249403532094368,
+          "t_stat": 4.229953703706046
+        },
+        "d_log_sp500": {
+          "estimate": 0.054808726078494054,
+          "std_error": 0.022781737577953917,
+          "t_stat": 2.4058185154205676
+        },
+        "lag_rev_growth": {
+          "estimate": -0.06887138830228214,
+          "std_error": 0.0026873120517772403,
+          "t_stat": -25.628355388327304
+        }
+      },
+      "r2": 0.01828947295979555,
+      "n": 35985,
+      "residual_std": 0.17972002599976455
+    },
+    "ni_growth_capped": {
+      "intercept": 1.0528371864399368e-17,
+      "coefficients": {
+        "d_interest_pp": {
+          "estimate": 0.03338833218123102,
+          "std_error": 0.05001442632191158,
+          "t_stat": 0.6675740308672384
+        },
+        "d_inflation_pp": {
+          "estimate": 0.05339056552141281,
+          "std_error": 0.020209950938025873,
+          "t_stat": 2.6417958997097917
+        },
+        "d_log_sp500": {
+          "estimate": 1.2613338383765804,
+          "std_error": 0.4741609853370442,
+          "t_stat": 2.6601383862908845
+        },
+        "lag_rev_growth": {
+          "estimate": -0.17766781848726357,
+          "std_error": 0.05212569253778687,
+          "t_stat": -3.408450033703992
+        }
+      },
+      "r2": 0.0008436197002268386,
+      "n": 33467,
+      "residual_std": 3.437814802611588
+    }
+  },
+  "volatility": {
+    "rev_growth_std_median_company": 0.14140000009223738,
+    "rev_growth_std_pooled": 0.3848528471410303,
+    "op_margin_std_median_company": 0.06066915451554297,
+    "corr_rev_growth_op_margin_change": 0.3765520453624876
+  },
+  "source": "ml/phase5_elasticities.py, 2026-12-14"
+}
