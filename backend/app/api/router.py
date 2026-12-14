@@ -1117,6 +1117,23 @@ def rag_repair(req: RepairRequest, db: Session = Depends(get_db)):
     )
 
 
+@router.get("/predictions/ml-forecast/{ticker}")
+def ml_forecast_endpoint(ticker: str, db: Session = Depends(get_db)):
+    """Phase 2: ML profit-growth forecast with prediction intervals,
+    historical walk-forward performance and OOD reliability."""
+    from backend.app.services.ml_forecast import predict_next_quarter_profit_growth
+
+    return predict_next_quarter_profit_growth(db, ticker)
+
+
+@router.get("/predictions/phase2/{model}/{ticker}")
+def phase2_forecast_endpoint(model: str, ticker: str, db: Session = Depends(get_db)):
+    """Phase 2 models: revenue_growth | profit_up | distress."""
+    from backend.app.services.phase2_forecasts import phase2_forecast
+
+    return phase2_forecast(db, ticker, model)
+
+
 @router.get("/explainability/ml-forecast/{ticker}")
 def explain_ml_forecast_endpoint(ticker: str, db: Session = Depends(get_db)):
     """

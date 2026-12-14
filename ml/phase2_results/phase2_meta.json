@@ -1,0 +1,42 @@
+{
+  "engineered_features": [
+    "eng_rev_growth_qoq",
+    "eng_rev_growth_yoy",
+    "eng_ni_growth_qoq",
+    "eng_net_margin",
+    "eng_op_margin",
+    "eng_gross_margin",
+    "eng_roe",
+    "eng_roa",
+    "eng_debt_to_equity",
+    "eng_current_ratio",
+    "eng_quick_ratio",
+    "eng_eps",
+    "eng_eps_growth_qoq",
+    "eng_fcf",
+    "eng_fcf_growth_qoq",
+    "eng_ocf_margin",
+    "eng_rev_growth_roll4_mean",
+    "eng_net_margin_roll4_std",
+    "eng_rev_vs_roll4_mean"
+  ],
+  "best_profit_model_by_mae": "HistGradientBoosting",
+  "folds": [
+    [
+      "2021-Q4",
+      "2022-Q1",
+      "2022-Q4"
+    ],
+    [
+      "2022-Q4",
+      "2023-Q1",
+      "2023-Q4"
+    ],
+    [
+      "2023-Q4",
+      "2024-Q1",
+      null
+    ]
+  ],
+  "seed": 42
+}

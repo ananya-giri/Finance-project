@@ -116,6 +116,8 @@ export const explainRecommendation = async (payload: {
 
 export const explainMlForecast = async (ticker: string) =>
   (await api.get(`/api/explainability/ml-forecast/${ticker}`)).data;
+export const getMlForecast = async (ticker: string) =>
+  (await api.get(`/api/predictions/ml-forecast/${ticker}`)).data;
 
 export const runImpactAssessment = async (ticker: string, include_sample: boolean = false) =>
   (await api.post('/api/impact-assessment/run', { ticker, include_sample })).data;
