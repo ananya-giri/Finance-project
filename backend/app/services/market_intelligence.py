@@ -754,17 +754,11 @@ class MarketIntelligenceService:
         else:
             severity = "LOW"
 
-        # Sentiment
-        neg_words = ["tariff", "sanction", "restriction", "curb", "fine", "penalty", "loss", "decline", "crisis", "dispute", "crash", "bear market", "struggles", "downgrade", "lawsuit", "probe", "misses", "falls", "drops", "weak", "warning", "layoff", "recall", "ban "]
-        pos_words = ["growth", "record", "expansion", "breakthrough", "stimulus", "subsidy", "profit", "surge", "approved", "winner", "upside", "beats", "upgrade", "gains", "rises", "strong", "bullish", "rally", "dividend increase"]
-        neg_count = sum(1 for w in neg_words if w in lower)
-        pos_count = sum(1 for w in pos_words if w in lower)
-        if neg_count > pos_count:
-            sentiment = "NEGATIVE"
-        elif pos_count > neg_count:
-            sentiment = "POSITIVE"
-        else:
-            sentiment = "NEUTRAL"
+        # Sentiment: FinBERT (Phase 3), labelled lexicon fallback.
+        from backend.app.services.sentiment_service import analyse_one
+
+        sentiment_result = analyse_one(text)
+        sentiment = sentiment_result["label"]
 
         # Affected sectors
         affected_sectors = []
@@ -810,6 +804,9 @@ class MarketIntelligenceService:
             "confidence_score": confidence,
             "severity": severity,
             "sentiment": sentiment,
+            "sentiment_score": sentiment_result["score_0_1"],
+            "sentiment_method": sentiment_result["method"],
+            "sentiment_confidence": sentiment_result["confidence"],
             "affected_sectors": affected_sectors,
             "affected_tickers": affected_tickers,
             "suggested_actions": suggested_actions
@@ -877,6 +874,8 @@ class MarketIntelligenceService:
                         impact_category=classified["impact_category"],
                         severity=classified["severity"],
                         sentiment=classified["sentiment"],
+                        sentiment_score=classified.get("sentiment_score"),
+                        sentiment_method=classified.get("sentiment_method"),
                         confidence_score=classified["confidence_score"],
                         source="Yahoo Finance RSS",
                         source_url=link,

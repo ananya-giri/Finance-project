@@ -129,43 +129,26 @@ export const MarketIntelligenceTab: React.FC = () => {
                 <div key={idx} className="clay-card-inset p-3.5 flex justify-between items-start gap-3">
                   <div>
                     <h4 className="text-xs font-bold text-slate-800">{ev.title}</h4>
-                    <p className="text-[10px] text-slate-500 mt-0.5">Region: {ev.region || 'Global'}</p>
+                    <p className="text-[10px] text-slate-500 mt-0.5">
+                      {ev.source} · Sentiment: {ev.sentiment}
+                      {ev.sentiment_score != null ? ` (${Number(ev.sentiment_score).toFixed(2)}${ev.sentiment_method ? `, ${ev.sentiment_method}` : ''})` : ''}
+                    </p>
                   </div>
                   <span
                     className={`clay-badge shrink-0 ${
-                      ev.impact_level === 'HIGH'
+                      ev.severity === 'HIGH' || ev.severity === 'CRITICAL'
                         ? 'bg-rose-100 text-rose-700'
                         : 'bg-indigo-100 text-indigo-700'
                     }`}
                   >
-                    {ev.impact_level || 'MED'} IMPACT
+                    {ev.severity || 'MED'} IMPACT
                   </span>
                 </div>
               ))
             ) : (
-              <>
-                <div className="clay-card-inset p-3.5 flex justify-between items-start gap-3">
-                  <div>
-                    <h4 className="text-xs font-bold text-slate-800">Semiconductor Export Controls & Tariffs</h4>
-                    <p className="text-[10px] text-slate-500 mt-0.5">Region: North America & APAC</p>
-                  </div>
-                  <span className="clay-badge bg-rose-100 text-rose-700 shrink-0">HIGH IMPACT</span>
-                </div>
-                <div className="clay-card-inset p-3.5 flex justify-between items-start gap-3">
-                  <div>
-                    <h4 className="text-xs font-bold text-slate-800">EU Carbon Border Adjustment Mechanism (CBAM)</h4>
-                    <p className="text-[10px] text-slate-500 mt-0.5">Region: European Union</p>
-                  </div>
-                  <span className="clay-badge bg-amber-100 text-amber-700 shrink-0">MED IMPACT</span>
-                </div>
-                <div className="clay-card-inset p-3.5 flex justify-between items-start gap-3">
-                  <div>
-                    <h4 className="text-xs font-bold text-slate-800">Currency Swap Line Expansion</h4>
-                    <p className="text-[10px] text-slate-500 mt-0.5">Region: Global FX Markets</p>
-                  </div>
-                  <span className="clay-badge bg-emerald-100 text-emerald-700 shrink-0">LOW IMPACT</span>
-                </div>
-              </>
+              <p className="text-xs text-slate-500">
+                No events loaded. Sync live news to populate real headlines with FinBERT sentiment.
+              </p>
             )}
           </div>
         </div>
@@ -179,31 +162,10 @@ export const MarketIntelligenceTab: React.FC = () => {
             </h3>
           </div>
 
-          <div className="space-y-3">
-            <div className="p-3 rounded-2xl bg-white/60 border border-slate-200/80 flex items-center justify-between">
-              <div>
-                <h4 className="text-xs font-bold text-slate-800">Technology & Electronics</h4>
-                <p className="text-[10px] text-slate-500">High sensitivity to tariff and semiconductor supply shifts</p>
-              </div>
-              <span className="clay-badge bg-amber-50 text-amber-700 border border-amber-200">RISK: 68/100</span>
-            </div>
-
-            <div className="p-3 rounded-2xl bg-white/60 border border-slate-200/80 flex items-center justify-between">
-              <div>
-                <h4 className="text-xs font-bold text-slate-800">Consumer Discretionary</h4>
-                <p className="text-[10px] text-slate-500">Moderate FX exchange and consumer demand resilience</p>
-              </div>
-              <span className="clay-badge bg-indigo-50 text-indigo-700 border border-indigo-200">RISK: 45/100</span>
-            </div>
-
-            <div className="p-3 rounded-2xl bg-white/60 border border-slate-200/80 flex items-center justify-between">
-              <div>
-                <h4 className="text-xs font-bold text-slate-800">Financial Services & Banking</h4>
-                <p className="text-[10px] text-slate-500">Net interest margin upside from steady rate environment</p>
-              </div>
-              <span className="clay-badge bg-emerald-50 text-emerald-700 border border-emerald-200">RISK: 28/100</span>
-            </div>
-          </div>
+          <p className="text-xs text-slate-500">
+            Sector risk scores are not computed yet — see the Impact Assessment tab for
+            quantified per-company event impact. Nothing here is pre-filled.
+          </p>
         </div>
       </div>
     </div>

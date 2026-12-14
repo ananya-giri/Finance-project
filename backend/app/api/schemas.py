@@ -355,6 +355,8 @@ class MarketEventItem(BaseModel):
     impact_category: str
     severity: str
     sentiment: str
+    sentiment_score: Optional[float] = None
+    sentiment_method: Optional[str] = None
     confidence_score: float
     source: str
     source_url: Optional[str] = None

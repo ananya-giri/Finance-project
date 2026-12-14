@@ -51,6 +51,8 @@ class MarketIntelligenceEvent(Base):
     # Severity & Sentiment:
     severity = Column(String(20), nullable=False, default="MEDIUM") # LOW, MEDIUM, HIGH, CRITICAL
     sentiment = Column(String(20), nullable=False, default="NEUTRAL") # POSITIVE, NEUTRAL, NEGATIVE
+    sentiment_score = Column(Float, nullable=True)  # Phase 3: FinBERT score 0-1
+    sentiment_method = Column(String(30), nullable=True)  # finbert | lexicon_fallback
     confidence_score = Column(Float, nullable=False, default=0.85)
 
     source = Column(String(120), nullable=False, default="Intelligence Network")

@@ -261,3 +261,20 @@ class CoreReliabilityTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Phase3SentimentTests(unittest.TestCase):
+    def test_lexicon_fallback_is_labelled(self):
+        from backend.app.services.sentiment_service import _lexicon_one
+
+        result = _lexicon_one("Record profit growth beats expectations")
+        self.assertEqual(result["method"], "lexicon_fallback")
+        self.assertEqual(result["label"], "POSITIVE")
+
+    def test_ticker_sentiment_excludes_sample_and_reports_empty(self):
+        from backend.app.services.sentiment_service import ticker_sentiment
+
+        db = make_session()
+        result = ticker_sentiment(db, "AAPL")
+        self.assertFalse(result["available"])
+        self.assertEqual(result["events"], 0)

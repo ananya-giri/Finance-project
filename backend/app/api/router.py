@@ -295,6 +295,22 @@ def get_update_logs(limit: int = 50, db: Session = Depends(get_db)):
 # Section 2.2 External Market Intelligence Collection (FR-005 to FR-009)
 # ============================================================================
 
+@router.get("/market-intelligence/sentiment-status")
+def sentiment_status_endpoint():
+    """Phase 3: FinBERT availability (labelled lexicon fallback otherwise)."""
+    from backend.app.services.sentiment_service import finbert_status
+
+    return finbert_status()
+
+
+@router.get("/market-intelligence/sentiment/{ticker}")
+def ticker_sentiment_endpoint(ticker: str, db: Session = Depends(get_db)):
+    """Phase 3: aggregate FinBERT news sentiment for a ticker."""
+    from backend.app.services.sentiment_service import ticker_sentiment
+
+    return ticker_sentiment(db, ticker)
+
+
 @router.get("/market-intelligence/overview", response_model=MarketIntelligenceDashboardResponse)
 def get_market_intelligence_overview(db: Session = Depends(get_db)):
     """
