@@ -28,7 +28,6 @@ interface SidebarProps {
 interface NavItem {
   id: TabId;
   label: string;
-  fr?: string;
   icon: React.ComponentType<{ className?: string }>;
 }
 
@@ -48,40 +47,40 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, apiHe
     {
       title: 'Data Management',
       items: [
-        { id: 'ingest' as TabId, label: 'Ingest Data', fr: 'FR-001', icon: Database },
-        { id: 'documents' as TabId, label: 'Documents', fr: 'FR-002', icon: FileText },
+        { id: 'ingest' as TabId, label: 'Ingest Data', icon: Database },
+        { id: 'documents' as TabId, label: 'Documents', icon: FileText },
       ],
     },
     {
       title: 'Analytics & Monitor',
       items: [
-        { id: 'metrics' as TabId, label: 'Financial Metrics', fr: 'FR-003', icon: TrendingUp },
-        { id: 'scheduler' as TabId, label: 'Auto-Monitoring', fr: 'FR-004', icon: Clock },
+        { id: 'metrics' as TabId, label: 'Financial Metrics', icon: TrendingUp },
+        { id: 'scheduler' as TabId, label: 'Auto-Monitoring', icon: Clock },
       ],
     },
     {
       title: 'Intelligence & RAG',
       items: [
-        { id: 'market-intelligence' as TabId, label: 'Market Intel', fr: 'FR-005–009', icon: Globe },
-        { id: 'rag' as TabId, label: 'Knowledge Base & RAG', fr: 'FR-010–014', icon: BrainCircuit },
+        { id: 'market-intelligence' as TabId, label: 'Market Intel', icon: Globe },
+        { id: 'rag' as TabId, label: 'Knowledge Base & RAG', icon: BrainCircuit },
       ],
     },
     {
       title: 'Multi-Agent',
       items: [
-        { id: 'orchestration' as TabId, label: 'Multi-Agent Hub', fr: 'FR-015–023', icon: Bot },
-        { id: 'impact' as TabId, label: 'Impact Assessment', fr: 'FR-024–027', icon: Zap },
-        { id: 'chat' as TabId, label: 'Multilingual Chat', fr: 'FR-045–047', icon: MessageSquare },
-        { id: 'portfolio' as TabId, label: 'Portfolio & Reports', fr: 'Phase 9', icon: Briefcase },
+        { id: 'orchestration' as TabId, label: 'Multi-Agent Hub', icon: Bot },
+        { id: 'impact' as TabId, label: 'Impact Assessment', icon: Zap },
+        { id: 'chat' as TabId, label: 'Multilingual Chat', icon: MessageSquare },
+        { id: 'portfolio' as TabId, label: 'Portfolio & Reports', icon: Briefcase },
       ],
     },
     {
       title: 'Predictive & Strategy',
       items: [
-        { id: 'predictions' as TabId, label: 'ML Predictions', fr: 'FR-028–033', icon: LineChart },
-        { id: 'scenarios' as TabId, label: 'Scenario Analysis', fr: 'FR-034–036', icon: GitBranch },
-        { id: 'recommendations' as TabId, label: 'Recommendations', fr: 'FR-037–040', icon: Lightbulb },
-        { id: 'explainability' as TabId, label: 'Explainable AI (SHAP)', fr: 'FR-041–044', icon: HelpCircle },
+        { id: 'predictions' as TabId, label: 'ML Predictions', icon: LineChart },
+        { id: 'scenarios' as TabId, label: 'Scenario Analysis', icon: GitBranch },
+        { id: 'recommendations' as TabId, label: 'Recommendations', icon: Lightbulb },
+        { id: 'explainability' as TabId, label: 'Explainable AI (SHAP)', icon: HelpCircle },
       ],
     },
   ];
@@ -119,11 +118,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, apiHe
                     >
                       <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-indigo-600' : 'text-slate-500'}`} />
                       <span className="flex-1 text-left truncate">{item.label}</span>
-                      {item.fr && (
-                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-indigo-100 text-indigo-700">
-                          {item.fr}
-                        </span>
-                      )}
                     </button>
                   );
                 })}

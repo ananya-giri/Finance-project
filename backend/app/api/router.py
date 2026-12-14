@@ -73,28 +73,23 @@ router = APIRouter(prefix="/api", tags=["financial-engine"])
 
 @router.get("/health")
 def health_check():
+    """Liveness probe with the platform capability list."""
     return {
         "status": "healthy",
-        "service": "Fintech Financial Intelligence & Data Management Platform",
-        "supported_requirements": [
-            "FR-001", "FR-002", "FR-003", "FR-004",
-            "FR-005", "FR-006", "FR-007", "FR-008", "FR-009",
-            "FR-010", "FR-011", "FR-012", "FR-013", "FR-014",
-            "FR-015", "FR-016", "FR-017", "FR-018", "FR-019",
-            "FR-020", "FR-021", "FR-022", "FR-023",
-            "FR-024", "FR-025", "FR-026", "FR-027",
-            "FR-028", "FR-029", "FR-030", "FR-031", "FR-032", "FR-033",
-            "FR-034", "FR-035", "FR-036",
-            "FR-037", "FR-038", "FR-039", "FR-040",
-            "FR-041", "FR-042", "FR-043", "FR-044",
-            "FR-045", "FR-046", "FR-047"
-        ]
+        "service": "FinIntel Financial Intelligence Platform",
+        "capabilities": [
+            "company-data", "documents", "metrics", "monitoring",
+            "market-intelligence", "knowledge-base-rag", "multi-agent",
+            "impact-assessment", "forecasting", "scenarios",
+            "recommendations", "explainability", "multilingual-chat",
+            "portfolio", "watchlist", "comparison", "reports",
+        ],
     }
 
 
 
 # ============================================================================
-# FR-001: 5-Year Historical Financial Data Management
+# 5-Year Historical Financial Data Management
 # ============================================================================
 
 @router.get("/companies", response_model=List[CompanyResponse])
@@ -105,9 +100,9 @@ def get_companies(db: Session = Depends(get_db)):
 @router.post("/companies/ingest-historical")
 def ingest_historical_data(req: IngestHistoryRequest, db: Session = Depends(get_db)):
     """
-    FR-001: Ingest historical financial data of companies for a minimum of 5 years.
+    Ingest historical financial data of companies for a minimum of 5 years.
     Automatically fetches Income Statements, Balance Sheets, Cash Flows,
-    calculates all 10 FR-003 metrics, and verifies 5-year history.
+    calculates all 10 metrics, and verifies 5-year history.
     """
     try:
         result = HistoricalIngestionService.ingest_company_history(
@@ -120,12 +115,12 @@ def ingest_historical_data(req: IngestHistoryRequest, db: Session = Depends(get_
         raise HTTPException(status_code=500, detail=f"Failed to ingest historical data: {str(e)}")
 
 # ============================================================================
-# FR-002: Document & Statement Ingestion Hub (All 7 Supported Types)
+# Document & Statement Ingestion Hub (All 7 Supported Types)
 # ============================================================================
 
 @router.get("/documents/supported-types")
 def get_supported_doc_types():
-    """Returns the list of 7 supported document types specified in FR-002."""
+    """Returns the list of 7 supported document types supported."""
     return SUPPORTED_DOC_TYPES
 
 @router.post("/documents/upload")
@@ -140,7 +135,7 @@ async def upload_document(
     db: Session = Depends(get_db)
 ):
     """
-    FR-002: Ingest Income Statements, Balance Sheets, Cash Flow Statements,
+    Ingest Income Statements, Balance Sheets, Cash Flow Statements,
     Annual Reports, Quarterly Reports, Investor Presentations, and Earnings Call Transcripts.
     """
     try:
@@ -179,7 +174,7 @@ def list_documents(
     return query.order_by(UnstructuredDocument.uploaded_at.desc()).all()
 
 # ============================================================================
-# FR-003: Structured Financial Metrics Engine (All 10 Core Metrics)
+# Structured Financial Metrics Engine (All 10 Core Metrics)
 # ============================================================================
 
 @router.get("/metrics/{ticker}", response_model=List[StructuredMetricItem])
@@ -189,7 +184,7 @@ def get_company_metrics(
     db: Session = Depends(get_db)
 ):
     """
-    FR-003: Retrieves stored structured financial metrics:
+    Retrieves stored structured financial metrics:
     - Revenue
     - EBITDA
     - EBIT
@@ -259,24 +254,24 @@ def get_metrics_summary(ticker: str, db: Session = Depends(get_db)):
     }
 
 # ============================================================================
-# FR-004: Automated Report Monitoring & Scheduler
+# Automated Report Monitoring & Scheduler
 # ============================================================================
 
 @router.get("/scheduler/status", response_model=SchedulerStatusResponse)
 def get_scheduler_status():
-    """FR-004: Returns current status of automated report watcher and audit summary."""
+    """Returns current status of automated report watcher and audit summary."""
     return SchedulerService.get_status()
 
 @router.post("/scheduler/check-now")
 def trigger_immediate_check(ticker: Optional[str] = None, db: Session = Depends(get_db)):
-    """FR-004: Immediately checks for newly available reports across tracked companies."""
+    """Immediately checks for newly available reports across tracked companies."""
     results = SchedulerService.run_update_check(db, ticker)
     return {"status": "SUCCESS", "message": "Manual check completed", "results": results}
 
 @router.post("/scheduler/simulate-new-report")
 def simulate_new_report(ticker: str, report_type: str = "QUARTERLY_REPORT_10Q", quarter: Optional[str] = None, db: Session = Depends(get_db)):
     """
-    FR-004: Simulates a new quarterly or annual filing publication
+    Simulates a new quarterly or annual filing publication
     to test automated detection, ingestion, and metric recalculation.
     """
     return SchedulerService.simulate_new_report_release(db, ticker, report_type, quarter)
@@ -289,11 +284,11 @@ def set_scheduler_interval(minutes: int = Query(..., ge=1, le=1440)):
 
 @router.get("/scheduler/logs", response_model=List[UpdateLogItem])
 def get_update_logs(limit: int = 50, db: Session = Depends(get_db)):
-    """FR-004: Audit log of automated checks, new reports detected, and metrics updates."""
+    """Audit log of automated checks, new reports detected, and metrics updates."""
     return db.query(UpdateLog).order_by(UpdateLog.created_at.desc()).limit(limit).all()
 
 # ============================================================================
-# Section 2.2 External Market Intelligence Collection (FR-005 to FR-009)
+# External Market Intelligence Collection
 # ============================================================================
 
 @router.get("/market-intelligence/sentiment-status")
@@ -316,7 +311,7 @@ def ticker_sentiment_endpoint(ticker: str, db: Session = Depends(get_db)):
 def get_market_intelligence_overview(db: Session = Depends(get_db)):
     """
     Overview scorecard for Section 2.2:
-    Indicators count, categories breakdown, events distribution across impact categories (FR-009).
+    Indicators count, categories breakdown, events distribution across impact categories.
     """
     return MarketIntelligenceService.get_dashboard_summary(db)
 
@@ -326,7 +321,7 @@ def get_economic_indicators(
     db: Session = Depends(get_db)
 ):
     """
-    FR-005 & FR-006: Retrieves external economic indicators across all 6 core categories.
+    Retrieves external economic indicators across all 6 core categories.
     """
     # Seed indicators if empty
     count = db.query(EconomicIndicator).count()
@@ -341,7 +336,7 @@ def get_economic_indicators(
 @router.post("/market-intelligence/indicators/sync")
 def sync_economic_indicators(db: Session = Depends(get_db)):
     """
-    FR-005 & FR-006: Triggers continuous / live collection of external economic indicators.
+    Triggers continuous / live collection of external economic indicators.
     """
     res = MarketIntelligenceService.collect_all_indicators(db)
     return res
@@ -355,7 +350,7 @@ def get_market_events(
     db: Session = Depends(get_db)
 ):
     """
-    FR-007, FR-008 & FR-009: Retrieves geopolitical/regulatory events, news, and market reports
+    , Retrieves geopolitical/regulatory events, news, and market reports
     filtered by impact category and event type.
     """
     MarketIntelligenceService.seed_initial_events_if_empty(db)
@@ -373,8 +368,8 @@ def get_market_events(
 @router.post("/market-intelligence/events", response_model=MarketEventItem)
 def create_market_event(req: CreateMarketEventRequest, db: Session = Depends(get_db)):
     """
-    FR-007 & FR-008: Ingests a new geopolitical, regulatory, or market intelligence event.
-    Automatically applies FR-009 classification if impact_category is omitted.
+    Ingests a new geopolitical, regulatory, or market intelligence event.
+    Automatically applies classification if impact_category is omitted.
     """
     import json
     from datetime import datetime
@@ -386,7 +381,7 @@ def create_market_event(req: CreateMarketEventRequest, db: Session = Depends(get
     sectors = req.affected_sectors or []
     tickers = req.affected_tickers or []
 
-    # If category not provided, auto-classify using FR-009 engine
+    # If category not provided, auto-classify using engine
     if not impact_cat:
         classified = MarketIntelligenceService.classify_external_event(f"{req.title}. {req.summary}")
         impact_cat = classified["impact_category"]
@@ -420,7 +415,7 @@ def create_market_event(req: CreateMarketEventRequest, db: Session = Depends(get
 @router.post("/market-intelligence/classify", response_model=ClassifyEventResponse)
 def classify_market_event(req: ClassifyEventRequest):
     """
-    FR-009: Live NLP & Heuristic Event Impact Classifier.
+    Live NLP & Heuristic Event Impact Classifier.
     Analyzes any text input and classifies it into:
     - FINANCIAL
     - REGULATORY
@@ -440,7 +435,7 @@ def get_market_news_and_reports(
     db: Session = Depends(get_db)
 ):
     """
-    FR-008: Retrieves relevant financial news articles and analytical market reports.
+    Retrieves relevant financial news articles and analytical market reports.
     """
     MarketIntelligenceService.seed_initial_events_if_empty(db)
     query = db.query(MarketIntelligenceEvent).filter(
@@ -451,7 +446,7 @@ def get_market_news_and_reports(
 @router.post("/market-intelligence/news/sync")
 def sync_market_news(db: Session = Depends(get_db)):
     """
-    FR-008: Triggers live collection of recent market news and analytical reports.
+    Triggers live collection of recent market news and analytical reports.
     """
     count = MarketIntelligenceService.collect_live_market_news(db)
     return {"status": "SUCCESS", "articles_collected": count}
@@ -459,7 +454,7 @@ def sync_market_news(db: Session = Depends(get_db)):
 @router.get("/market-intelligence/impact-matrix")
 def get_impact_matrix(db: Session = Depends(get_db)):
     """
-    FR-009: Generates an impact category distribution matrix across severities.
+    Generates an impact category distribution matrix across severities.
     """
     MarketIntelligenceService.seed_initial_events_if_empty(db)
     events = db.query(MarketIntelligenceEvent).all()
@@ -476,13 +471,13 @@ def get_impact_matrix(db: Session = Depends(get_db)):
     return matrix
 
 # ============================================================================
-# Section 2.3 Knowledge Management and RAG (FR-010 to FR-014)
+# Knowledge Management and RAG
 # ============================================================================
 
 @router.get("/rag/status", response_model=RAGStatusResponse)
 def get_rag_status(db: Session = Depends(get_db)):
     """
-    FR-010: Returns persistent vector storage status, chunk counts,
+    Returns persistent vector storage status, chunk counts,
     and verified embedding model specifications (BAAI/bge-small-en-v1.5).
     """
     return RAGService.get_rag_status(db)
@@ -490,7 +485,7 @@ def get_rag_status(db: Session = Depends(get_db)):
 @router.post("/rag/index/{document_id}")
 def index_document(document_id: int, force: bool = Query(False), db: Session = Depends(get_db)):
     """
-    FR-010: Explicitly trigger persistent vector indexing for a document.
+    Explicitly trigger persistent vector indexing for a document.
     Calculates SHA-256 hashes and guarantees idempotency.
     """
     try:
@@ -503,7 +498,7 @@ def index_document(document_id: int, force: bool = Query(False), db: Session = D
 @router.post("/rag/index-all", response_model=RAGIndexAllResponse)
 def index_all_documents(force: bool = Query(False), db: Session = Depends(get_db)):
     """
-    FR-010: Indexes / synchronizes all unstructured documents in the knowledge base.
+    Indexes / synchronizes all unstructured documents in the knowledge base.
     Guarantees idempotency via SHA-256 content hashing to avoid duplicate chunks.
     """
     try:
@@ -514,11 +509,11 @@ def index_all_documents(force: bool = Query(False), db: Session = Depends(get_db
 @router.post("/rag/search", response_model=RAGSearchResponse)
 def search_semantic_evidence(req: RAGSearchRequest, db: Session = Depends(get_db)):
     """
-    FR-011, FR-012, FR-013: Semantic Evidence Retrieval.
+    Semantic Evidence Retrieval.
     - Symmetrically computes query vector via BAAI/bge-small-en-v1.5 (384 dimensions).
-    - Filters by ticker, doc_type, fiscal_period, industry, geography, and confidence score (FR-013).
-    - Ranks by cosine similarity and suppresses near-duplicates (FR-011).
-    - Preserves verifiable provenance and source attribution (FR-012).
+    - Filters by ticker, doc_type, fiscal_period, industry, geography, and confidence score.
+    - Ranks by cosine similarity and suppresses near-duplicates.
+    - Preserves verifiable provenance and source attribution.
     """
     try:
         return RAGService.search_evidence(
@@ -539,7 +534,7 @@ def search_semantic_evidence(req: RAGSearchRequest, db: Session = Depends(get_db
 @router.post("/rag/recommend", response_model=RAGRecommendResponse)
 def generate_grounded_recommendation(req: RAGRecommendRequest, db: Session = Depends(get_db)):
     """
-    FR-014: Grounded Financial Recommendations & RAG Synthesis.
+    Grounded Financial Recommendations & RAG Synthesis.
     - Synthesizes actionable recommendations strictly grounded in retrieved evidence.
     - References verifiable citations [Citation 1, Citation 2, ...].
     - Guardrail against hallucinations: Returns explicit INSUFFICIENT_EVIDENCE if no
@@ -563,22 +558,22 @@ def generate_grounded_recommendation(req: RAGRecommendRequest, db: Session = Dep
 
 
 # ============================================================================
-# Section 2.4: Multi-Agent Orchestration (FR-015 to FR-023)
+# Multi-Agent Orchestration
 # ============================================================================
 
 @router.get("/agents", response_model=List[AgentMetadataItem])
 def list_agents():
     """
-    FR-015: The platform shall support multiple specialized AI agents.
+    The platform shall support multiple specialized AI agents.
     Returns the metadata, capabilities, roles, and status of all registered agents:
-    - FR-016: Financial Analysis Agent
-    - FR-017: Economic Intelligence Agent
-    - FR-018: Geopolitical Risk Agent
-    - FR-019: Industry Intelligence Agent
-    - FR-020: Forecasting Agent
-    - FR-021: Recommendation Agent
-    - FR-022: Explainability Agent
-    - FR-023: Orchestrator Agent
+    - Financial Analysis Agent
+    - Economic Intelligence Agent
+    - Geopolitical Risk Agent
+    - Industry Intelligence Agent
+    - Forecasting Agent
+    - Recommendation Agent
+    - Explainability Agent
+    - Orchestrator Agent
     """
     return AgentRegistry.list_agents()
 
@@ -593,13 +588,13 @@ def get_agent_details(agent_id: str):
 @router.post("/agents/{agent_id}/run", response_model=AgentResultResponse)
 def run_individual_agent(agent_id: str, req: AgentRunRequest, db: Session = Depends(get_db)):
     """
-    FR-015 to FR-022: Executes an individual specialized AI agent on demand.
+    to Executes an individual specialized AI agent on demand.
     Allows ad-hoc analytical deep dives for a company ticker.
     """
     agent = AgentRegistry.get_agent(agent_id)
     if not agent:
         raise HTTPException(status_code=404, detail=f"Specialized agent '{agent_id}' not found.")
-    
+
     ctx = AgentContext(ticker=req.ticker, db=db, parameters=req.parameters or {})
     result = agent.run(ctx)
     return AgentResultResponse(
@@ -617,17 +612,17 @@ def run_individual_agent(agent_id: str, req: AgentRunRequest, db: Session = Depe
 @router.post("/orchestration/run", response_model=OrchestrationRunResponse)
 def run_orchestration(req: OrchestrationRunRequest, db: Session = Depends(get_db)):
     """
-    FR-023: The Orchestrator Agent shall coordinate all agents.
+    The Orchestrator Agent shall coordinate all agents.
     Coordinates parallel data discovery, forward forecasting, strategic recommendation formulation,
     and transparent causal explainability.
     """
     orchestrator = AgentRegistry.get_agent("ORCHESTRATOR") or OrchestratorAgent()
     ctx = AgentContext(ticker=req.ticker, db=db, parameters=req.parameters or {})
-    
+
     result = orchestrator.run(ctx)
     if result.status == "FAILED":
         raise HTTPException(status_code=500, detail=f"Multi-agent orchestration failed: {result.error}")
-    
+
     dossier = result.data
     return OrchestrationRunResponse(
         run_id=dossier.get("run_id", "unknown"),
@@ -664,16 +659,16 @@ def get_orchestration_run_detail(run_id: str, db: Session = Depends(get_db)):
     run = db.query(OrchestrationRun).filter(OrchestrationRun.run_id == run_id).first()
     if not run:
         raise HTTPException(status_code=404, detail=f"Orchestration run '{run_id}' not found.")
-    
+
     traces = db.query(AgentExecutionTrace).filter(AgentExecutionTrace.run_id == run_id).all()
-    
+
     parsed_dossier = {}
     if run.full_dossier_json:
         try:
             parsed_dossier = json.loads(run.full_dossier_json)
         except Exception:
             parsed_dossier = {"raw": run.full_dossier_json}
-    
+
     return {
         "run_id": run.run_id,
         "ticker": run.ticker,
@@ -710,13 +705,13 @@ def run_crewai_analysis(req: OrchestrationRunRequest, db: Session = Depends(get_
     """
     LLM-narrated financial analysis using CrewAI + LangChain + Gemini.
 
-    This is NOT the FR-015–FR-023 multi-agent system: those requirements
+    This is NOT the multi-agent system: those requirements
     are implemented by the deterministic hand-rolled agents behind
     POST /orchestration/run, which remain the system of record (stance,
     conviction and dossier). This endpoint adds an LLM narrative on top:
     its forecasting tool reads the same PredictionEngine forecasts as
     /predictions, and the deterministic result is attached below for
-    comparison. Do not present the LLM text as the FR-015–FR-023 outcome.
+    comparison. Do not present the LLM text as the outcome.
 
     Requires GOOGLE_API_KEY to be set in backend/.env
     """
@@ -744,7 +739,7 @@ def run_crewai_analysis(req: OrchestrationRunRequest, db: Session = Depends(get_
             result["deterministic_conviction"] = None
             result["deterministic_run_id"] = None
         result["scope_note"] = (
-            "LLM narration; the deterministic FR-015–FR-023 result "
+            "LLM narration; the deterministic result "
             "(deterministic_stance / deterministic_conviction) is the system of record."
         )
     except Exception:
@@ -764,14 +759,14 @@ def get_latest_orchestration_for_ticker(ticker: str, db: Session = Depends(get_d
     )
     if not run:
         return {"status": "NO_PREVIOUS_RUN", "ticker": t_clean, "dossier": None}
-    
+
     parsed_dossier = {}
     if run.full_dossier_json:
         try:
             parsed_dossier = json.loads(run.full_dossier_json)
         except Exception:
             pass
-            
+
     return {
         "status": "FOUND",
         "run_id": run.run_id,
@@ -784,17 +779,17 @@ def get_latest_orchestration_for_ticker(ticker: str, db: Session = Depends(get_d
 
 
 # ============================================================================
-# Section 2.6: Predictive Analytics (FR-028 to FR-033)
+# Predictive Analytics
 # ============================================================================
 
 @router.post("/predictions/run", response_model=PredictionRunResponse)
 def run_prediction_endpoint(req: PredictionRunRequest, db: Session = Depends(get_db)):
     """
-    FR-028: Predict future business performance.
-    FR-029: REVENUE, EBITDA, PROFIT, CASH_FLOW, DEMAND forecasts.
-    FR-030: Horizons: QUARTERLY, ANNUAL, THREE_YEAR, FIVE_YEAR.
-    FR-031: Multiple ML forecasting models (Prophet, ARIMA, XGBoost, Linear).
-    FR-032: Automatic model comparison by MAPE & RMSE.
+    Predict future business performance.
+    REVENUE, EBITDA, PROFIT, CASH_FLOW, DEMAND forecasts.
+    Horizons: QUARTERLY, ANNUAL, THREE_YEAR, FIVE_YEAR.
+    Multiple ML forecasting models (Prophet, ARIMA, XGBoost, Linear).
+    Automatic model comparison by MAPE & RMSE.
     """
     try:
         result = PredictionEngine.run_prediction(
@@ -811,7 +806,7 @@ def run_prediction_endpoint(req: PredictionRunRequest, db: Session = Depends(get
 
 @router.get("/predictions/{ticker}", response_model=List[PredictionHistoryItem])
 def get_prediction_history(ticker: str, limit: int = Query(20, ge=1, le=100), db: Session = Depends(get_db)):
-    """FR-028: Lists past ML prediction runs for a company ticker."""
+    """Lists past ML prediction runs for a company ticker."""
     runs = (
         db.query(PredictionRun)
         .filter(PredictionRun.ticker == ticker.upper())
@@ -846,7 +841,7 @@ def get_prediction_run_detail(run_id: str, db: Session = Depends(get_db)):
 @router.post("/predictions/retrain/{ticker}")
 def retrain_models_endpoint(ticker: str, db: Session = Depends(get_db)):
     """
-    FR-033: Retrains prediction models across all metrics using latest financial data.
+    Retrains prediction models across all metrics using latest financial data.
     Updates model registry and logs audit timestamps.
     """
     try:
@@ -856,13 +851,13 @@ def retrain_models_endpoint(ticker: str, db: Session = Depends(get_db)):
 
 
 # ============================================================================
-# Section 2.7: Scenario Analysis (FR-034 to FR-036)
+# Scenario Analysis
 # ============================================================================
 
 @router.get("/scenarios/types")
 def get_scenario_types():
     """
-    FR-034 & FR-035: Lists all 5 supported what-if simulation types with parameter schemas:
+    Lists all 5 supported what-if simulation types with parameter schemas:
     - CURRENCY_FLUCTUATION
     - TARIFF_INCREASE
     - INTEREST_RATE_CHANGE
@@ -874,9 +869,9 @@ def get_scenario_types():
 @router.post("/scenarios/run", response_model=ScenarioRunResponse)
 def run_scenario_endpoint(req: ScenarioRunRequest, db: Session = Depends(get_db)):
     """
-    FR-034: What-If Analysis Engine.
-    FR-035: Simulates currency fluctuations, tariffs, interest rates, supply chain, market downturns.
-    FR-036: Estimates quantitative financial impact (Revenue, EBITDA, Profit, Cash Flow, EPS).
+    What-If Analysis Engine.
+    Simulates currency fluctuations, tariffs, interest rates, supply chain, market downturns.
+    Estimates quantitative financial impact (Revenue, EBITDA, Profit, Cash Flow, EPS).
     Uses ChromaDB RAG and LangChain / Google LLM for strategic narrative synthesis.
     """
     try:
@@ -904,12 +899,12 @@ def monte_carlo_endpoint(req: MonteCarloRequest, db: Session = Depends(get_db)):
 
 @router.get("/scenarios/{ticker}", response_model=List[ScenarioHistoryItem])
 def list_company_scenarios(ticker: str, limit: int = Query(20, ge=1, le=100), db: Session = Depends(get_db)):
-    """FR-034: Lists historical what-if simulations executed for a company ticker."""
+    """Lists historical what-if simulations executed for a company ticker."""
     return ScenarioAnalysisEngine.list_scenarios(db=db, ticker=ticker, limit=limit)
 
 @router.get("/scenarios/run/{run_id}")
 def get_scenario_run_detail(run_id: str, db: Session = Depends(get_db)):
-    """FR-036: Granular quantitative shock matrix and LLM narrative for a specific scenario simulation."""
+    """Granular quantitative shock matrix and LLM narrative for a specific scenario simulation."""
     res = ScenarioAnalysisEngine.get_scenario(db=db, run_id=run_id)
     if not res:
         raise HTTPException(status_code=404, detail=f"Scenario run '{run_id}' not found.")
@@ -917,22 +912,22 @@ def get_scenario_run_detail(run_id: str, db: Session = Depends(get_db)):
 
 
 # ============================================================================
-# Section 2.8: Recommendation Generation (FR-037 to FR-040)
+# Recommendation Generation
 # ============================================================================
 
 @router.post("/recommendations/generate", response_model=RecommendationReportResponse)
 def generate_recommendations_endpoint(req: RecommendationGenerateRequest, db: Session = Depends(get_db)):
     """
-    FR-037: The platform shall generate strategic recommendations.
-    FR-038: Comprehensive 6-Pillar recommendations:
+    The platform shall generate strategic recommendations.
+    Comprehensive 6-Pillar recommendations:
       - Cost Optimization
       - Investment Prioritization
       - Risk Mitigation
       - Market Expansion
       - Pricing Strategies
       - Capital Allocation
-    FR-039: Ranked by priority score (High, Medium, Low / 0-100).
-    FR-040: Data-grounded financial justifications powered by LangChain + ChromaDB RAG.
+    Ranked by priority score (High, Medium, Low / 0-100).
+    Data-grounded financial justifications powered by LangChain + ChromaDB RAG.
     """
     try:
         return RecommendationService.generate_recommendations(
@@ -947,12 +942,12 @@ def generate_recommendations_endpoint(req: RecommendationGenerateRequest, db: Se
 
 @router.get("/recommendations/{ticker}", response_model=List[RecommendationHistoryItem])
 def list_company_recommendations(ticker: str, limit: int = Query(20, ge=1, le=100), db: Session = Depends(get_db)):
-    """FR-037: List chronological strategic recommendation dossiers for a company."""
+    """List chronological strategic recommendation dossiers for a company."""
     return RecommendationService.list_reports(db=db, ticker=ticker, limit=limit)
 
 @router.get("/recommendations/report/{report_id}")
 def get_recommendation_report_detail(report_id: str, db: Session = Depends(get_db)):
-    """FR-037 to FR-040: Retrieves full strategic blueprint, executive summary, and 6-pillar action items."""
+    """to Retrieves full strategic blueprint, executive summary, and 6-pillar action items."""
     report = RecommendationService.get_report(db=db, report_id=report_id)
     if not report:
         raise HTTPException(status_code=404, detail=f"Recommendation report '{report_id}' not found.")
@@ -960,7 +955,7 @@ def get_recommendation_report_detail(report_id: str, db: Session = Depends(get_d
 
 @router.get("/recommendations/latest/{ticker}")
 def get_latest_recommendation_endpoint(ticker: str, db: Session = Depends(get_db)):
-    """FR-037: Retrieves the most recent strategic recommendations for a company."""
+    """Retrieves the most recent strategic recommendations for a company."""
     report = RecommendationService.get_latest_report(db=db, ticker=ticker)
     if not report:
         return {"status": "NO_PREVIOUS_REPORT", "ticker": ticker.upper(), "report": None}
@@ -968,15 +963,15 @@ def get_latest_recommendation_endpoint(ticker: str, db: Session = Depends(get_db
 
 
 # ============================================================================
-# Section 2.9: Explainable AI & SHAP Attribution (FR-041 to FR-044)
+# Explainable AI & SHAP Attribution
 # ============================================================================
 
 @router.post("/explainability/prediction", response_model=PredictionExplainResponse)
 def explain_prediction_endpoint(req: PredictionExplainRequest, db: Session = Depends(get_db)):
     """
-    FR-041: The system shall provide explainability for predictions.
-    FR-043: The system shall support SHAP-based feature importance explanations.
-    FR-044: The system shall provide traceability to source documents.
+    The system shall provide explainability for predictions.
+    The system shall support SHAP-based feature importance explanations.
+    The system shall provide traceability to source documents.
     Computes exact TreeExplainer / LinearExplainer SHAP values across 7 macro/financial features.
     """
     try:
@@ -994,8 +989,8 @@ def explain_prediction_endpoint(req: PredictionExplainRequest, db: Session = Dep
 @router.post("/explainability/recommendation", response_model=RecommendationExplainResponse)
 def explain_recommendations_endpoint(req: PredictionExplainRequest, db: Session = Depends(get_db)):
     """
-    FR-042: The system shall identify key drivers influencing recommendations.
-    FR-044: The system shall provide traceability to source documents.
+    The system shall identify key drivers influencing recommendations.
+    The system shall provide traceability to source documents.
     Decomposes decision weights, financial thresholds, and primary SEC source citations.
     """
     try:
@@ -1008,7 +1003,7 @@ def explain_recommendations_endpoint(req: PredictionExplainRequest, db: Session 
 @router.get("/explainability/traceability/{ticker}", response_model=TraceabilityMapResponse)
 def get_source_traceability_endpoint(ticker: str, db: Session = Depends(get_db)):
     """
-    FR-044: The system shall provide traceability to source documents.
+    The system shall provide traceability to source documents.
     Returns verifiable primary source filings, extracted excerpts, page numbers, and SHA-256 hashes.
     """
     try:
@@ -1049,7 +1044,7 @@ def list_explainability_history(ticker: str, limit: int = Query(20, ge=1, le=100
 
 
 # ============================================================================
-# FR-024 to FR-027: Impact Assessment Engine
+# to Impact Assessment Engine
 # ============================================================================
 
 from pydantic import BaseModel as _BaseModel
@@ -1064,7 +1059,7 @@ class ImpactAssessmentRequest(_BaseModel):
 @router.post("/impact-assessment/run")
 def run_impact_assessment(req: ImpactAssessmentRequest, db: Session = Depends(get_db)):
     """
-    FR-024–FR-027: Assess stored external events against one company and
+    Assess stored external events against one company and
     quantify impact on revenue, EBITDA, profitability, costs, cash flow
     and market share, with confidence and stated assumptions.
     """
@@ -1090,7 +1085,7 @@ def impact_assessment_history(
 
 
 # ============================================================================
-# FR-045 to FR-047: Multilingual Chat
+# to Multilingual Chat
 # ============================================================================
 
 class ChatRequest(_BaseModel):
@@ -1101,7 +1096,7 @@ class ChatRequest(_BaseModel):
 
 @router.get("/chat/languages")
 def chat_languages():
-    """FR-046: languages the chat can detect and answer in."""
+    """languages the chat can detect and answer in."""
     from backend.app.services.chat_service import ChatService
 
     return ChatService.supported_languages()
@@ -1110,7 +1105,7 @@ def chat_languages():
 @router.post("/chat")
 def chat_ask(req: ChatRequest, db: Session = Depends(get_db)):
     """
-    FR-045–FR-047: Ask a financial question in your own language and get a
+    Ask a financial question in your own language and get a
     grounded answer in the same language.
     """
     from backend.app.services.chat_service import ChatService
@@ -1167,7 +1162,7 @@ def phase2_forecast_endpoint(model: str, ticker: str, db: Session = Depends(get_
 @router.get("/explainability/ml-forecast/{ticker}")
 def explain_ml_forecast_endpoint(ticker: str, db: Session = Depends(get_db)):
     """
-    FR-043: SHAP explanation of the actual production RandomForest profit
+    SHAP explanation of the actual production RandomForest profit
     forecast (not the 7-feature reference model). Returns unavailable
     honestly when the model file is missing or inputs are severely OOD.
     """

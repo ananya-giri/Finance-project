@@ -1,7 +1,7 @@
 """
 CrewAI Financial Analysis Orchestrator — LLM narration layer.
 
-This is NOT the FR-015–FR-023 multi-agent system: those requirements are
+This is NOT the multi-agent system: those requirements are
 implemented by the deterministic hand-rolled agents in
 backend/app/services/agents/ (POST /orchestration/run), which remain the
 system of record (stance, conviction, dossier). This crew adds Gemini
@@ -40,7 +40,7 @@ def crewai_status() -> Dict[str, Any]:
     elif not api_key_configured:
         guidance = (
             "Set GOOGLE_API_KEY in backend/.env (see backend/.env.example), "
-            "then restart the backend. Deterministic FR-015–FR-023 agents "
+            "then restart the backend. Deterministic agents "
             "work without it."
         )
     else:
@@ -108,7 +108,7 @@ class FinancialCrewOrchestrator:
 
         # ------------------------------------------------------------------
         # Agent 1: Senior Financial Analyst
-        # FR-016: Financial Analysis Agent
+        # Financial Analysis Agent
         # ------------------------------------------------------------------
         financial_analyst = Agent(
             role="Senior Financial Analyst",
@@ -132,7 +132,7 @@ class FinancialCrewOrchestrator:
 
         # ------------------------------------------------------------------
         # Agent 2: Market Intelligence Specialist
-        # FR-017: Economic Intelligence Agent, FR-018: Geopolitical Risk Agent
+        # Economic Intelligence Agent, Geopolitical Risk Agent
         # ------------------------------------------------------------------
         market_analyst = Agent(
             role="Market Intelligence Specialist",
@@ -155,7 +155,7 @@ class FinancialCrewOrchestrator:
 
         # ------------------------------------------------------------------
         # Agent 3: Quantitative Forecasting Expert
-        # FR-020: Forecasting Agent
+        # Forecasting Agent
         # ------------------------------------------------------------------
         forecasting_agent = Agent(
             role="Quantitative Forecasting Expert",
@@ -180,7 +180,7 @@ class FinancialCrewOrchestrator:
 
         # ------------------------------------------------------------------
         # Agent 4: Strategic Investment Advisor
-        # FR-021: Recommendation Agent, FR-022: Explainability Agent
+        # Recommendation Agent, Explainability Agent
         # ------------------------------------------------------------------
         strategy_agent = Agent(
             role="Strategic Investment Advisor",

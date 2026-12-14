@@ -36,12 +36,12 @@ interface ScenarioHistoryRow {
   status: string;
 }
 
-const SCENARIO_TYPES: Array<{ id: ScenarioTypeId; label: string; fr: string; desc: string }> = [
-  { id: 'CURRENCY_FLUCTUATION', label: 'Currency Fluctuations', fr: 'FR-035', desc: 'Exchange rate shifts (FX ± %)' },
-  { id: 'TARIFF_INCREASE', label: 'Tariff Increases', fr: 'FR-035', desc: 'Import/export tariff duties shock' },
-  { id: 'INTEREST_RATE_CHANGE', label: 'Interest Rate Changes', fr: 'FR-035', desc: 'Central bank rate shifts (bps)' },
-  { id: 'SUPPLY_CHAIN_DISRUPTION', label: 'Supply Chain Disruptions', fr: 'FR-035', desc: 'Logistics delay & component shock' },
-  { id: 'MARKET_DOWNTURN', label: 'Market Downturns', fr: 'FR-035', desc: 'Macro demand & GDP contraction' },
+const SCENARIO_TYPES: Array<{ id: ScenarioTypeId; label: string; desc: string }> = [
+  { id: 'CURRENCY_FLUCTUATION', label: 'Currency Fluctuations', desc: 'Exchange rate shifts (FX ± %)' },
+  { id: 'TARIFF_INCREASE', label: 'Tariff Increases', desc: 'Import/export tariff duties shock' },
+  { id: 'INTEREST_RATE_CHANGE', label: 'Interest Rate Changes', desc: 'Central bank rate shifts (bps)' },
+  { id: 'SUPPLY_CHAIN_DISRUPTION', label: 'Supply Chain Disruptions', desc: 'Logistics delay & component shock' },
+  { id: 'MARKET_DOWNTURN', label: 'Market Downturns', desc: 'Macro demand & GDP contraction' },
 ];
 
 const REGION_OPTIONS = ['China', 'European Union', 'Mexico', 'Canada', 'Taiwan', 'Rest of Asia'];
@@ -252,7 +252,7 @@ export const ScenariosTab: React.FC<ScenariosTabProps> = ({ selectedTicker }) =>
             <GitBranch className="w-5 h-5" />
           </div>
           <div>
-            <h2 className="text-xl font-black text-slate-800">What-If Scenario & Shock Engine (FR-034–036)</h2>
+            <h2 className="text-xl font-black text-slate-800">What-If Scenario & Shock Engine</h2>
             <p className="text-xs text-slate-500">
               Simulate 5 macro shocks: Currency, Tariffs, Interest Rates, Supply Chain, and Market Downturns with LLM narrative impact.
             </p>
@@ -328,11 +328,6 @@ export const ScenariosTab: React.FC<ScenariosTabProps> = ({ selectedTicker }) =>
                 : 'clay-card hover:border-slate-300'
             }`}
           >
-            <div className="flex justify-between items-center mb-1">
-              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-rose-200 text-rose-800">
-                {st.fr}
-              </span>
-            </div>
             <h3 className="text-xs font-black text-slate-800 mt-2">{st.label}</h3>
             <p className="text-[10px] text-slate-500 mt-1 leading-snug">{st.desc}</p>
           </button>
@@ -627,7 +622,7 @@ export const ScenariosTab: React.FC<ScenariosTabProps> = ({ selectedTicker }) =>
               </>
             ) : (
               <>
-                <Play className="w-4 h-4" /> Execute What-If Simulation (FR-034 & FR-036)
+                <Play className="w-4 h-4" /> Execute What-If Simulation
               </>
             )}
           </button>
@@ -658,7 +653,7 @@ export const ScenariosTab: React.FC<ScenariosTabProps> = ({ selectedTicker }) =>
                   ) : (
                     <TrendingDown className="w-4 h-4 text-rose-600" />
                   )}
-                  Estimated Financial Impact Under Stress (FR-036) — {result.ticker}
+                  Estimated Financial Impact Under Stress — {result.ticker}
                 </h3>
                 <p className="text-[11px] text-slate-500 mt-0.5">
                   {result.scenario_name} · Baseline Fiscal Period: {result.baseline?.fiscal_period || 'Latest'} · Run ID: {result.run_id}

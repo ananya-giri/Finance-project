@@ -45,7 +45,7 @@ export const IngestTab: React.FC<IngestTabProps> = ({ companies, onRefreshCompan
             <Database className="w-5 h-5" />
           </div>
           <div>
-            <h2 className="text-xl font-black text-slate-800">Historical Financial Ingestion (FR-001)</h2>
+            <h2 className="text-xl font-black text-slate-800">Historical Financial Ingestion</h2>
             <p className="text-xs text-slate-500">
               Pulls up to 5 years of historical stock prices, volume, and financial statements via yfinance into SQLite.
             </p>
@@ -79,7 +79,7 @@ export const IngestTab: React.FC<IngestTabProps> = ({ companies, onRefreshCompan
               >
                 <option value={1}>1 Year (Recent)</option>
                 <option value={3}>3 Years (Medium-term)</option>
-                <option value={5}>5 Years (FR-001 Requirement)</option>
+                <option value={5}>5 Years</option>
               </select>
             </div>
 

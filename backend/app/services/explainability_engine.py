@@ -1,10 +1,9 @@
 """
-Explainable AI Engine - FR-041, FR-042, FR-043, FR-044
-Provides:
-  - FR-041: Transparent explainability for forward ML predictions
-  - FR-042: Key quantitative & qualitative drivers influencing strategic recommendations
-  - FR-043: SHAP-based feature importance explanations (TreeExplainer & LinearExplainer)
-  - FR-044: Full audit traceability and evidentiary citations to source documents
+Explainable AI Engine - Provides:
+  - Transparent explainability for forward ML predictions
+  - Key quantitative & qualitative drivers influencing strategic recommendations
+  - SHAP-based feature importance explanations (TreeExplainer & LinearExplainer)
+  - Full audit traceability and evidentiary citations to source documents
 """
 
 import os
@@ -39,10 +38,10 @@ logger = logging.getLogger("explainability_engine")
 
 class ExplainabilityEngine:
     """
-    FR-041: Prediction Explainability
-    FR-042: Recommendation Key Drivers Identification
-    FR-043: SHAP-Based Feature Importance Explanations
-    FR-044: Source Document Traceability & Verifiable Citations
+    Prediction Explainability
+    Recommendation Key Drivers Identification
+    SHAP-Based Feature Importance Explanations
+    Source Document Traceability & Verifiable Citations
     """
 
     @classmethod
@@ -54,8 +53,7 @@ class ExplainabilityEngine:
         horizon: str = "ANNUAL"
     ) -> Dict[str, Any]:
         """
-        FR-041 & FR-043 & FR-044:
-        Computes SHAP-based feature attribution values for ML forecasts,
+        & Computes SHAP-based feature attribution values for ML forecasts,
         identifies top positive/negative drivers, and links to source documents.
         """
         ticker_upper = ticker.upper().strip()
@@ -150,7 +148,7 @@ class ExplainabilityEngine:
             model = GradientBoostingRegressor(n_estimators=40, max_depth=3, learning_rate=0.1, random_state=42)
         model.fit(X, Y)
 
-        # FR-043: SHAP-based feature importance calculation
+        # SHAP-based feature importance calculation
         latest_features = np.array([[
             raw_y[-1],
             raw_y[-2],
@@ -186,7 +184,7 @@ class ExplainabilityEngine:
             base_value = float(np.ravel(shap_res.base_values)[0])
             phi = np.array(shap_res.values).reshape(-1, len(feature_names))[0].tolist()
 
-        # Format SHAP Feature Importance Table (FR-043)
+        # Format SHAP Feature Importance Table
         feature_importance = []
         for name, val, feat_val in zip(feature_names, phi, latest_features[0]):
             directional = "POSITIVE_DRIVER" if val >= 0 else "NEGATIVE_DRAG"
@@ -207,7 +205,7 @@ class ExplainabilityEngine:
         feature_importance.sort(key=lambda f: f["absolute_importance"], reverse=True)
         top_driver = feature_importance[0]
 
-        # FR-041: Human-readable narrative explanation
+        # Human-readable narrative explanation
         pos_drivers = [f["display_name"] for f in feature_importance if f["shap_value"] > 0][:2]
         neg_drivers = [f["display_name"] for f in feature_importance if f["shap_value"] < 0][:2]
 
@@ -215,7 +213,7 @@ class ExplainabilityEngine:
             f"### SHAP Model Explainability: {forecast_type_upper} Forecast for {ticker_upper}\n\n"
             f"The predictive machine learning model evaluated **7 fundamental and macroeconomic feature vectors**. "
             f"The baseline expected prediction prior to individual feature shifts was **${base_value:,.0f}**.\n\n"
-            f"**Dominant Attribution Drivers (FR-043):**\n"
+            f"**Dominant Attribution Drivers:**\n"
             f"- **Top Catalyst:** {top_driver['display_name']} was the single most impactful driver, with a SHAP contribution of "
             f"**{top_driver['shap_value']:+,.0f}**.\n"
             f"- **Positive Tailwinds:** Features providing upward expansion momentum: {', '.join(pos_drivers) if pos_drivers else 'Baseline momentum'}.\n"
@@ -224,7 +222,7 @@ class ExplainabilityEngine:
             f"and operating efficiency, rather than ungrounded statistical extrapolation."
         )
 
-        # FR-044: Source Document Traceability
+        # Source Document Traceability
         traceability_sources = cls._find_traceability_citations(db, ticker_upper, forecast_type_upper)
 
         # --- Honest confidence + what this actually explains ---
@@ -321,7 +319,6 @@ class ExplainabilityEngine:
     @classmethod
     def explain_recommendations(cls, db: Session, ticker: str) -> Dict[str, Any]:
         """
-        FR-042 & FR-044:
         Identifies key quantitative & qualitative drivers influencing strategic recommendations
         and maps them directly to source documents with verifiable citation provenance.
         """
@@ -362,7 +359,7 @@ class ExplainabilityEngine:
             "free_cash_flow": metric.free_cash_flow is not None,
         }
 
-        # FR-042: Key drivers across the 6 recommendation pillars
+        # Key drivers across the 6 recommendation pillars
         key_drivers = [
             {
                 "pillar": "Cost Optimization",
@@ -441,7 +438,7 @@ class ExplainabilityEngine:
             "by reported values (Market Expansion and Pricing are qualitative)"
         )
 
-        # FR-044: Source Document Provenance Citations
+        # Source Document Provenance Citations
         citations = cls._find_traceability_citations(db, ticker_upper, "RECOMMENDATIONS")
 
         has_verified_source = any(
@@ -451,7 +448,7 @@ class ExplainabilityEngine:
         narrative = (
             f"### Recommendation Driver Attribution & Evidentiary Provenance: {ticker_upper}\n\n"
             f"Strategic recommendations generated for {ticker_upper} were systematically synthesized from "
-            f"**6 pillars** (FR-042): {n_backed} backed by reported values, "
+            f"**6 pillars**: {n_backed} backed by reported values, "
             f"{6 - n_backed} qualitative.\n\n"
             f"**Primary Decision Anchors:**\n"
             f"1. **Capital Productivity ({key_drivers[1]['driver_value']}):** Represents 28% of overall strategic weighting, "
@@ -461,9 +458,9 @@ class ExplainabilityEngine:
             f"3. **Balance Sheet Fortification ({key_drivers[2]['driver_value']}):** Solvency metrics govern the ceiling on "
             f"shareholder capital return to ensure liquidity reserves.\n\n"
             + (
-                "Directives with data-backed drivers are grounded in the cited source documents (FR-044)."
+                "Directives with data-backed drivers are grounded in the cited source documents."
                 if has_verified_source else
-                "No verified source document was found for these drivers (FR-044); "
+                "No verified source document was found for these drivers; "
                 "the attribution rests on the company's reported metrics where available."
             )
         )
@@ -498,7 +495,7 @@ class ExplainabilityEngine:
     @classmethod
     def _find_traceability_citations(cls, db: Session, ticker: str, topic: str) -> List[Dict[str, Any]]:
         """
-        FR-044: Retrieves primary source documents, extracted chunk excerpts,
+        Retrieves primary source documents, extracted chunk excerpts,
         SHA-256 hashes, page numbers, and provenance metadata.
         """
         citations = []

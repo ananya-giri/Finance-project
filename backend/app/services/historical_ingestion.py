@@ -15,10 +15,10 @@ logger = logging.getLogger("historical_ingestion")
 
 class HistoricalIngestionService:
     """
-    FR-001 Implementation:
+    Implementation:
     Ingests historical financial data of companies for a minimum of the last five years.
-    Ingests Income Statements, Balance Sheets, and Cash Flow Statements (FR-002),
-    and derives/stores all 10 structured financial metrics (FR-003).
+    Ingests Income Statements, Balance Sheets, and Cash Flow Statements,
+    and derives/stores all 10 structured financial metrics.
     """
 
     @staticmethod
@@ -99,7 +99,7 @@ class HistoricalIngestionService:
             bs_data = HistoricalIngestionService._extract_column_dict(bs_df, col_date)
             cf_data = HistoricalIngestionService._extract_column_dict(cf_df, col_date)
 
-            # Store statements in database (FR-002)
+            # Store statements in database
             if inc_data:
                 HistoricalIngestionService._save_raw_statement(
                     db, company, "INCOME_STATEMENT", "ANNUAL", fiscal_period, dt, inc_data, "YFINANCE"
@@ -118,7 +118,7 @@ class HistoricalIngestionService:
                 )
                 statements_ingested += 1
 
-            # Combine items and compute FR-003 metrics
+            # Combine items and compute metrics
             combined_metrics = {**inc_data, **bs_data, **cf_data}
             if combined_metrics:
                 MetricsEngine.calculate_and_store_metrics(
@@ -192,7 +192,7 @@ class HistoricalIngestionService:
                 )
                 metrics_computed += 1
 
-        # 5. Check if minimum 5 years achieved (FR-001)
+        # 5. Check if minimum 5 years achieved
         MetricsEngine.update_company_history_status(db, company)
 
         # NOTE (2026-11-26): yfinance's free tier commonly returns only 4 annual
@@ -215,7 +215,7 @@ class HistoricalIngestionService:
         from backend.app.models.structured_metrics import StructuredMetric
         total_metrics = db.query(StructuredMetric).filter(StructuredMetric.company_id == company.id).count()
 
-        # 6. Record Audit Log (FR-004)
+        # 6. Record Audit Log
         audit_log = UpdateLog(
             company_id=company.id,
             ticker=company.ticker,

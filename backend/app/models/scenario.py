@@ -3,7 +3,7 @@ from sqlalchemy import Column, Integer, String, Float, Text, DateTime
 from backend.app.database import Base
 
 class ScenarioRun(Base):
-    """FR-034, FR-035, FR-036: Stores what-if scenario simulations and financial impact estimations."""
+    """Stores what-if scenario simulations and financial impact estimations."""
     __tablename__ = "scenario_runs"
 
     id = Column(Integer, primary_key=True, index=True)

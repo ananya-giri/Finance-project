@@ -6,7 +6,7 @@ from backend.app.database import Base
 
 
 class ImpactAssessmentRun(Base):
-    """FR-024–FR-027: stored impact assessment of external events on a company."""
+    """stored impact assessment of external events on a company."""
 
     __tablename__ = "impact_assessment_runs"
 

@@ -7,13 +7,13 @@ interface OrchestrationTabProps {
 }
 
 const AGENT_LABELS: Record<string, string> = {
-  financial_analysis: 'Financial Analysis (FR-016)',
-  economic_intelligence: 'Economic Intelligence (FR-017)',
-  geopolitical_risk: 'Geopolitical Risk (FR-018)',
-  industry_intelligence: 'Industry Intelligence (FR-019)',
-  forecasting: 'Forecasting (FR-020)',
-  recommendation: 'Recommendation (FR-021)',
-  explainability: 'Explainability (FR-022)',
+  financial_analysis: 'Financial Analysis',
+  economic_intelligence: 'Economic Intelligence',
+  geopolitical_risk: 'Geopolitical Risk',
+  industry_intelligence: 'Industry Intelligence',
+  forecasting: 'Forecasting',
+  recommendation: 'Recommendation',
+  explainability: 'Explainability',
 };
 
 /**
@@ -51,7 +51,7 @@ export const OrchestrationTab: React.FC<OrchestrationTabProps> = ({ selectedTick
             <Bot className="w-5 h-5" />
           </div>
           <div>
-            <h2 className="text-xl font-black text-slate-800">Multi-Agent System Hub (FR-015–023)</h2>
+            <h2 className="text-xl font-black text-slate-800">Multi-Agent System Hub</h2>
             <p className="text-xs text-slate-500">
               Seven deterministic specialist agents: four run in parallel, then forecasting,
               recommendation and explainability. Confidence is evidence-based; conviction is

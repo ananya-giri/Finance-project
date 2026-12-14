@@ -1,6 +1,6 @@
-"""FR-024–FR-027: Impact Assessment Engine.
+"""Impact Assessment Engine.
 
-Assesses stored external events (FR-007–FR-009) against one company and
+Assesses stored external events  against one company and
 quantifies the expected direction and size of impact on revenue, EBITDA,
 profitability, costs, cash flow and market share, with a confidence score
 per event and in aggregate.
@@ -30,7 +30,7 @@ logger = logging.getLogger("impact_assessment")
 # Revenue-scale anchor magnitude (%) by event severity.
 SEVERITY_MAGNITUDE_PCT = {"LOW": 0.5, "MEDIUM": 1.5, "HIGH": 3.5, "CRITICAL": 7.0}
 
-# Channel multipliers per FR-009 impact category:
+# Channel multipliers per impact category:
 # (revenue, ebitda, profitability_pp, costs, cash_flow, market_share_pp)
 CHANNELS = {
     "FINANCIAL": (0.6, 0.8, 0.5, 0.2, 0.9, 0.1),
@@ -159,7 +159,7 @@ def assess_event(event: MarketIntelligenceEvent, company: Company, metrics: Opti
 
 
 class ImpactAssessmentService:
-    """FR-024–FR-027 service entry points."""
+    """service entry points."""
 
     @staticmethod
     def assess_company(
@@ -261,8 +261,7 @@ class ImpactAssessmentService:
                 "Leverage (debt ratio) amplifies cash-flow/profitability impact; operating margin buffers negative profitability impact.",
                 "Aggregate impacts are capped to avoid implausible sums; sample seed events excluded unless requested.",
             ],
-            "fr_coverage": ["FR-024", "FR-025", "FR-026", "FR-027"],
-        }
+                    }
 
         if persist:
             run = ImpactAssessmentRun(

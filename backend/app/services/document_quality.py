@@ -1,4 +1,4 @@
-"""Document-to-company verification for FR-002/FR-010/FR-044.
+"""Document-to-company verification for .
 
 A document is not evidence for a ticker merely because an uploader typed
 that ticker.  This module records what the document itself says, flags

@@ -3,7 +3,7 @@ from sqlalchemy import Column, Integer, String, Float, Text, DateTime, Boolean
 from backend.app.database import Base
 
 class PredictionRun(Base):
-    """FR-028 to FR-033: Stores ML prediction runs and forecast results."""
+    """to Stores ML prediction runs and forecast results."""
     __tablename__ = "prediction_runs"
 
     id = Column(Integer, primary_key=True, index=True)
@@ -22,7 +22,7 @@ class PredictionRun(Base):
     is_retrained = Column(Boolean, default=False)
 
 class ModelRegistry(Base):
-    """FR-032: Tracks model performance over time for auto-comparison."""
+    """Tracks model performance over time for auto-comparison."""
     __tablename__ = "model_registry"
 
     id = Column(Integer, primary_key=True, index=True)

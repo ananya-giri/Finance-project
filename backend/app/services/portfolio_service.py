@@ -227,7 +227,7 @@ def generate_report(db, ticker: str) -> Dict[str, Any]:
         f"- FinBERT sentiment mean: {fmt(snapshot.get('sentiment_mean'))} "
         f"over {snapshot.get('sentiment_events', 0)} events",
         "",
-        "## Event Impact (FR-024–027)",
+        "## Event Impact",
     ]
     if impact.get("aggregate_impact") is not None:
         aggregate = impact.get("aggregate_impact") or {}

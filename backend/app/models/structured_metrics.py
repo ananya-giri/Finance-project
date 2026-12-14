@@ -5,7 +5,7 @@ from backend.app.database import Base
 
 class StructuredMetric(Base):
     """
-    FR-003: Stores structured financial metrics including:
+    Stores structured financial metrics including:
     - Revenue
     - EBITDA
     - EBIT
@@ -22,12 +22,12 @@ class StructuredMetric(Base):
     id = Column(Integer, primary_key=True, index=True)
     company_id = Column(Integer, ForeignKey("companies.id"), nullable=False, index=True)
     ticker = Column(String(20), index=True, nullable=False)
-    
+
     period_type = Column(String(20), nullable=False)   # ANNUAL, QUARTERLY
     fiscal_period = Column(String(30), nullable=False) # e.g. '2024-FY', '2025-Q1'
     period_end_date = Column(Date, nullable=False)
-    
-    # Core FR-003 Metrics
+
+    # Core Metrics
     revenue = Column(Float, nullable=True)                  # Total Revenue / Sales
     ebitda = Column(Float, nullable=True)                   # EBITDA
     ebit = Column(Float, nullable=True)                     # EBIT / Operating Income
@@ -40,11 +40,11 @@ class StructuredMetric(Base):
     eps = Column(Float, nullable=True)                      # Diluted / Basic Earnings Per Share
     roe = Column(Float, nullable=True)                      # Return on Equity (Net Income / Equity)
     roa = Column(Float, nullable=True)                      # Return on Assets (Net Income / Assets)
-    
+
     # Additional Contextual Financial Indicators
     gross_margin = Column(Float, nullable=True)
     current_ratio = Column(Float, nullable=True)
-    
+
     source = Column(String(50), default="CALCULATED_ENGINE")
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)

@@ -12,7 +12,7 @@ from backend.app.models.update_log import UpdateLog
 logger = logging.getLogger("market_intelligence")
 
 # ============================================================================
-# FR-006 & FR-007 Definitions
+# Definitions
 # ============================================================================
 
 ECONOMIC_INDICATOR_DEFINITIONS = [
@@ -253,7 +253,7 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
     }
 ]
 
-# Seeded Geopolitical, Regulatory, and News Events (FR-007, FR-008)
+# Seeded Geopolitical, Regulatory, and News Events
 SEED_EVENTS = [
     {
         "title": "US Section 301 EV and Semiconductor Tariff Restructuring",
@@ -378,37 +378,36 @@ SEED_EVENTS = [
 ]
 
 # ============================================================================
-# Classification Keywords for FR-009
-# ============================================================================
+# Classification Keywords for # ============================================================================
 CLASSIFICATION_TAXONOMY = {
     "FINANCIAL": [
-        "interest rate", "inflation", "cpi", "liquidity", "yield", "central bank", "forex", 
-        "currency", "treasury", "debt", "bond", "federal reserve", "ecb", "banking", 
+        "interest rate", "inflation", "cpi", "liquidity", "yield", "central bank", "forex",
+        "currency", "treasury", "debt", "bond", "federal reserve", "ecb", "banking",
         "credit rating", "capital requirement", "monetary policy", "margin call", "tax rate", "pillar two"
     ],
     "REGULATORY": [
-        "regulation", "regulator", "antitrust", "sec", "ftc", "compliance", "directive", 
-        "mandate", "licensing", "legal ruling", "audit", "penalty", "gdpr", "csddd", 
+        "regulation", "regulator", "antitrust", "sec", "ftc", "compliance", "directive",
+        "mandate", "licensing", "legal ruling", "audit", "penalty", "gdpr", "csddd",
         "disclosure", "enforcement", "court", "decree", "rule", "policy guideline"
     ],
     "POLITICAL": [
-        "election", "congress", "parliament", "geopolitical", "diplomatic", "treaty", 
-        "summit", "sovereign", "war", "conflict", "bilateral", "sanction", "cabinet", 
+        "election", "congress", "parliament", "geopolitical", "diplomatic", "treaty",
+        "summit", "sovereign", "war", "conflict", "bilateral", "sanction", "cabinet",
         "national security", "foreign policy", "president", "prime minister"
     ],
     "ENVIRONMENTAL": [
-        "climate", "carbon", "emission", "greenhouse", "epa", "environmental", "drought", 
-        "renewable", "solar", "wind", "net-zero", "biodiversity", "esg", "weather", 
+        "climate", "carbon", "emission", "greenhouse", "epa", "environmental", "drought",
+        "renewable", "solar", "wind", "net-zero", "biodiversity", "esg", "weather",
         "natural disaster", "pollution", "clean energy", "paris agreement"
     ],
     "SUPPLY_CHAIN": [
-        "tariff", "trade restriction", "export curb", "import quota", "shipping", "freight", 
-        "port", "logistics", "bottleneck", "semiconductor shortage", "raw material", 
+        "tariff", "trade restriction", "export curb", "import quota", "shipping", "freight",
+        "port", "logistics", "bottleneck", "semiconductor shortage", "raw material",
         "mineral", "lithium", "cobalt", "rare earth", "cargo", "manufacturing delay", "reshoring"
     ],
     "COMPETITIVE": [
-        "merger", "acquisition", "market share", "antitrust lawsuit", "patent dispute", 
-        "rivalry", "pricing war", "competitor", "disruption", "hyperscaler", "ai model", 
+        "merger", "acquisition", "market share", "antitrust lawsuit", "patent dispute",
+        "rivalry", "pricing war", "competitor", "disruption", "hyperscaler", "ai model",
         "product launch", "monopoly", "outsourcing", "disintermediation"
     ]
 }
@@ -436,12 +435,12 @@ TICKER_KEYWORDS = {
 
 class MarketIntelligenceService:
     """
-    Implements Section 2.2 External Market Intelligence Collection:
-    - FR-005: Continuous collection of external economic indicators
-    - FR-006: 6 indicator categories (Exchange, Inflation, Interest, Commodities, Indices, Industry)
-    - FR-007: Geopolitical & regulatory events
-    - FR-008: Relevant news articles and market reports
-    - FR-009: Impact classification engine (Financial, Regulatory, Political, Environmental, Supply Chain, Competitive)
+    Implements External Market Intelligence Collection:
+    - Continuous collection of external economic indicators
+    - 6 indicator categories (Exchange, Inflation, Interest, Commodities, Indices, Industry)
+    - Geopolitical & regulatory events
+    - Relevant news articles and market reports
+    - Impact classification engine (Financial, Regulatory, Political, Environmental, Supply Chain, Competitive)
     """
 
     # FRED series for macro indicators (fredgraph.csv needs no API key).
@@ -570,7 +569,7 @@ class MarketIntelligenceService:
     @classmethod
     def collect_all_indicators(cls, db: Session) -> Dict[str, Any]:
         """
-        FR-005 & FR-006: Ingests all 6 categories of economic indicators
+        Ingests all 6 categories of economic indicators
         from live sources only (yfinance market quotes, FRED macro series,
         sector-ETF proxies for industry growth). Indicators whose live
         source fails are reported unavailable and left untouched — no
@@ -658,7 +657,7 @@ class MarketIntelligenceService:
 
         db.commit()
         logger.info(
-            f"FR-005/006 ingestion: {created_count} created, {updated_count} updated, "
+            f"ingestion: {created_count} created, {updated_count} updated, "
             f"{len(unavailable)} unavailable {unavailable}."
         )
         return {
@@ -672,14 +671,14 @@ class MarketIntelligenceService:
     @classmethod
     def seed_initial_events_if_empty(cls, db: Session):
         """
-        Seeds foundational geopolitical, regulatory, and market reports (FR-007, FR-008, FR-009).
+        Seeds foundational geopolitical, regulatory, and market reports .
         """
         if not ALLOW_SAMPLE_EVENTS:
             logger.info("Sample seed events disabled (FININTEL_ALLOW_SAMPLE_EVENTS=false).")
             return
         count = db.query(MarketIntelligenceEvent).count()
         if count == 0:
-            logger.info("Seeding initial FR-007/008/009 market intelligence events...")
+            logger.info("Seeding initial market intelligence events...")
             for idx, ev in enumerate(SEED_EVENTS):
                 new_event = MarketIntelligenceEvent(
                     title=ev["title"],
@@ -701,7 +700,7 @@ class MarketIntelligenceService:
     @classmethod
     def classify_external_event(cls, text: str) -> Dict[str, Any]:
         """
-        FR-009: Automated Impact Classification Engine
+        Automated Impact Classification Engine
         Classifies incoming headline, memo, or policy into:
         - Financial
         - Regulatory
@@ -815,7 +814,7 @@ class MarketIntelligenceService:
     @classmethod
     def collect_live_market_news(cls, db: Session) -> int:
         """
-        FR-008: Fetches relevant market news articles via Yahoo Finance RSS
+        Fetches relevant market news articles via Yahoo Finance RSS
         for tracked companies plus SPY. (The yfinance news path times out
         behind some proxies; RSS is fast and fails cleanly.)
         """
@@ -889,7 +888,7 @@ class MarketIntelligenceService:
 
         if collected > 0:
             db.commit()
-            logger.info(f"FR-008: Collected {collected} live news articles.")
+            logger.info(f"Collected {collected} live news articles.")
         return collected
 
     @classmethod
@@ -898,7 +897,7 @@ class MarketIntelligenceService:
         Generates macro intelligence overview scorecard.
         """
         cls.seed_initial_events_if_empty(db)
-        
+
         indicators = db.query(EconomicIndicator).all()
         if not indicators:
             cls.collect_all_indicators(db)

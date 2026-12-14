@@ -30,7 +30,7 @@ SEC_EDGAR_USER_AGENT = os.getenv(
     "FinIntel/1.0 (financial intelligence research; contact@example.com)",
 )
 
-# FR-004: Automated report monitoring interval (minutes)
+# Automated report monitoring interval (minutes)
 AUTO_UPDATE_POLL_INTERVAL_MINUTES = int(os.getenv("AUTO_UPDATE_POLL_INTERVAL_MINUTES", "60"))
 SCHEDULER_ENABLED = os.getenv("FININTEL_SCHEDULER_ENABLED", "true").lower() not in {"0", "false", "no"}
 
@@ -38,7 +38,18 @@ SCHEDULER_ENABLED = os.getenv("FININTEL_SCHEDULER_ENABLED", "true").lower() not 
 # live intelligence unless an operator explicitly opts in for a demo.
 ALLOW_SAMPLE_EVENTS = os.getenv("FININTEL_ALLOW_SAMPLE_EVENTS", "false").lower() in {"1", "true", "yes"}
 
-# Optional LLM narration (CrewAI / Gemini). The deterministic FR-015–FR-023
+# Optional LLM narration (CrewAI / Gemini). The deterministic
 # agents remain the system of record when this is not configured.
 GOOGLE_API_KEY = os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY") or ""
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
+
+# Browser origins allowed to call the API (comma-separated). Defaults to
+# local development origins; set FININTEL_CORS_ORIGINS in production.
+CORS_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv(
+        "FININTEL_CORS_ORIGINS",
+        "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8000,http://127.0.0.1:8000",
+    ).split(",")
+    if origin.strip()
+]

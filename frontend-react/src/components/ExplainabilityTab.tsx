@@ -99,7 +99,7 @@ export const ExplainabilityTab: React.FC<ExplainabilityTabProps> = ({ selectedTi
             <HelpCircle className="w-5 h-5" />
           </div>
           <div>
-            <h2 className="text-xl font-black text-slate-800">Explainable AI & SHAP Attribution (FR-041–044)</h2>
+            <h2 className="text-xl font-black text-slate-800">Explainable AI & SHAP Attribution</h2>
             <p className="text-xs text-slate-500">
               SHAP TreeExplainer & LinearExplainer feature importance, decision driver attribution, and source document SHA-256 traceability.
             </p>
@@ -117,7 +117,7 @@ export const ExplainabilityTab: React.FC<ExplainabilityTabProps> = ({ selectedTi
             </>
           ) : (
             <>
-              <Play className="w-3.5 h-3.5" /> Compute SHAP Attribution (FR-041 & FR-043)
+              <Play className="w-3.5 h-3.5" /> Compute SHAP Attribution
             </>
           )}
         </button>
@@ -129,7 +129,7 @@ export const ExplainabilityTab: React.FC<ExplainabilityTabProps> = ({ selectedTi
           <div className="flex items-center gap-2">
             <BarChart2 className="w-4 h-4 text-emerald-600" />
             <h3 className="text-sm font-bold text-slate-700 uppercase tracking-wider">
-              SHAP Global Feature Importance (|SHAP Value|) (FR-043)
+              SHAP Global Feature Importance (|SHAP Value|)
             </h3>
           </div>
           <span className="clay-badge bg-emerald-100 text-emerald-800 text-xs">
@@ -158,10 +158,10 @@ export const ExplainabilityTab: React.FC<ExplainabilityTabProps> = ({ selectedTi
         </div>
       </div>
 
-      {/* Key Drivers Influencing Decision (FR-042) */}
+      {/* Key Drivers Influencing Decision */}
       <div className="clay-card p-6">
         <h3 className="text-sm font-bold text-slate-700 uppercase tracking-wider mb-4">
-          Key Drivers Influencing Forecast & Recommendations (FR-042)
+          Key Drivers Influencing Forecast & Recommendations
         </h3>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -183,13 +183,13 @@ export const ExplainabilityTab: React.FC<ExplainabilityTabProps> = ({ selectedTi
         </div>
       </div>
 
-      {/* Traceability to Source Documents (FR-044) */}
+      {/* Traceability to Source Documents */}
       <div className="clay-card p-6">
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 text-indigo-600" />
             <h3 className="text-sm font-bold text-slate-700 uppercase tracking-wider">
-              Document Traceability & Cryptographic Audit Trail (FR-044)
+              Document Traceability & Cryptographic Audit Trail
             </h3>
           </div>
           <span className="clay-badge bg-indigo-100 text-indigo-800 text-[10px]">

@@ -9,7 +9,7 @@ logger = logging.getLogger("geopolitical_risk_agent")
 
 class GeopoliticalRiskAgent(BaseAgent):
     """
-    FR-018: Geopolitical Risk Agent
+    Geopolitical Risk Agent
     Identifies, categorizes, and quantifies geopolitical risks, trade sanctions,
     tariff barriers, supply chain bottlenecks, and cross-border regulatory shifts.
     """
@@ -18,7 +18,6 @@ class GeopoliticalRiskAgent(BaseAgent):
     role: str = "Geopolitical Conflict & Trade Policy Specialist"
     description: str = "Identifies cross-border geopolitical vulnerabilities, trade restrictions, export controls, and supply chain chokepoints threatening corporate stability."
     version: str = "1.0.0"
-    fr_code: str = "FR-018"
     capabilities: List[str] = [
         "Trade Policy & Tariff Escalation Impact Assessment",
         "Export Control & Sanctions Exposure Detection",

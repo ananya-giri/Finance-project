@@ -25,8 +25,8 @@ logger = logging.getLogger("orchestrator_agent")
 
 class OrchestratorAgent(BaseAgent):
     """
-    FR-023: Orchestrator Agent
-    Coordinates all specialized AI agents (FR-015 to FR-022) in a phased,
+    Orchestrator Agent
+    Coordinates all specialized AI agents  in a phased,
     dependency-driven workflow. Resolves conflicting domain signals, records
     granular execution traces, and synthesizes the definitive Multi-Agent Intelligence Dossier.
     """
@@ -35,7 +35,6 @@ class OrchestratorAgent(BaseAgent):
     role: str = "Master System Coordinator & Consensus Arbiter"
     description: str = "Coordinates multi-phase parallel dispatch, forward forecasting, strategic recommendation formulation, and explainability attribution across all specialized agents."
     version: str = "1.0.0"
-    fr_code: str = "FR-023"
     capabilities: List[str] = [
         "Phased Multi-Agent Workflow Coordination & Dependency Management",
         "Inter-Agent Shared Memory Bus & Signal Arbitration",
@@ -99,7 +98,7 @@ class OrchestratorAgent(BaseAgent):
 
         # -------------------------------------------------------------
         # PHASE 2: Predictive Forecasting & Multi-Scenario Projections
-        # Agent: Forecasting Agent (FR-020)
+        # Agent: Forecasting Agent
         # -------------------------------------------------------------
         log_message("Orchestrator", "Forecasting Agent", "Dispatching Phase 2: Generating Bull, Base, and Bear 3-year forward financial projections.")
         fc_agent = AgentRegistry.get_agent("FORECASTING") or ForecastingAgent()
@@ -109,7 +108,7 @@ class OrchestratorAgent(BaseAgent):
 
         # -------------------------------------------------------------
         # PHASE 3: Strategic Recommendation Formulation
-        # Agent: Recommendation Agent (FR-021)
+        # Agent: Recommendation Agent
         # -------------------------------------------------------------
         log_message("Orchestrator", "Recommendation Agent", "Dispatching Phase 3: Formulating strategic recommendations and capital allocation directives.")
         recom_agent = AgentRegistry.get_agent("RECOMMENDATION") or RecommendationAgent()
@@ -119,7 +118,7 @@ class OrchestratorAgent(BaseAgent):
 
         # -------------------------------------------------------------
         # PHASE 4: Transparency & Explainability Attribution
-        # Agent: Explainability Agent (FR-022)
+        # Agent: Explainability Agent
         # -------------------------------------------------------------
         log_message("Orchestrator", "Explainability Agent", "Dispatching Phase 4: Synthesizing causal chain, factor weights, and counter-factual trigger sensitivity.")
         exp_agent = AgentRegistry.get_agent("EXPLAINABILITY") or ExplainabilityAgent()
@@ -128,7 +127,7 @@ class OrchestratorAgent(BaseAgent):
         log_message(exp_agent.name, "Orchestrator", "Explainability breakdown generated with step-by-step causal chain and trigger thresholds.")
 
         # -------------------------------------------------------------
-        # PHASE 5: Consensus Arbitration & Dossier Assembly (FR-023)
+        # PHASE 5: Consensus Arbitration & Dossier Assembly
         # -------------------------------------------------------------
         total_time_ms = int((time.perf_counter() - start_time) * 1000)
         consensus_stance = res_recom.data.get("strategic_stance", "HOLD")
@@ -366,7 +365,7 @@ def _consensus(results, base_confidence: float) -> Dict[str, Any]:
 
 
 # ============================================================================
-# Central Agent Registration on Module Load (FR-015)
+# Central Agent Registration on Module Load
 # ============================================================================
 def register_all_agents():
     """Initializes and registers all specialized AI agents into the central AgentRegistry."""
@@ -378,7 +377,7 @@ def register_all_agents():
     AgentRegistry.register(RecommendationAgent())
     AgentRegistry.register(ExplainabilityAgent())
     AgentRegistry.register(OrchestratorAgent())
-    logger.info("All 8 specialized AI agents successfully registered in AgentRegistry (FR-015 to FR-023).")
+    logger.info("All 8 specialized AI agents successfully registered in AgentRegistry .")
 
 # Auto-register upon import
 register_all_agents()

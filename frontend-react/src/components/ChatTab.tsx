@@ -15,7 +15,7 @@ interface Message {
 
 const SPEECH_LOCALES: Record<string, string> = {
   en: 'en-US', hi: 'hi-IN', bn: 'bn-IN', ta: 'ta-IN', te: 'te-IN', mr: 'mr-IN',
-  ur: 'ur-PK', es: 'es-ES', fr: 'fr-FR', de: 'de-DE', pt: 'pt-PT', it: 'it-IT',
+  ur: 'ur-PK', es: 'es-ES', de: 'de-DE', pt: 'pt-PT', it: 'it-IT',
   nl: 'nl-NL', ar: 'ar-SA', ru: 'ru-RU', zh: 'zh-CN', ja: 'ja-JP', ko: 'ko-KR',
 };
 
@@ -104,7 +104,7 @@ export const ChatTab: React.FC<ChatTabProps> = ({ selectedTicker }) => {
             <MessageSquare className="w-5 h-5" />
           </div>
           <div>
-            <h2 className="text-xl font-black text-slate-800">Multilingual Financial Chat (FR-045–047)</h2>
+            <h2 className="text-xl font-black text-slate-800">Multilingual Financial Chat</h2>
             <p className="text-xs text-slate-500">
               Ask in your language; FinIntel answers in the same language, grounded in stored
               metrics, forecasts, impact assessment and document evidence.

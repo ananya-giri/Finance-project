@@ -1,6 +1,5 @@
 """
-Scenario Analysis Engine - FR-034, FR-035, FR-036
-Comprehensive What-If Financial Simulation & Stress-Testing Engine.
+Scenario Analysis Engine - Comprehensive What-If Financial Simulation & Stress-Testing Engine.
 Utilizes:
   - Quantitative shock transmission models (Revenue, EBITDA, Net Profit, Cash Flow, EPS)
   - ChromaDB RAG vector search for corporate risk disclosures and segment exposures
@@ -139,14 +138,14 @@ SCENARIO_MECHANISMS = {
 
 class ScenarioAnalysisEngine:
     """
-    FR-034: What-If Analysis Engine
-    FR-035: Currency, Tariff, Rate, Supply Chain, and Market Downturn simulations
-    FR-036: Quantitative financial impact estimation
+    What-If Analysis Engine
+    Currency, Tariff, Rate, Supply Chain, and Market Downturn simulations
+    Quantitative financial impact estimation
     """
 
     @classmethod
     def get_supported_types(cls) -> Dict[str, Any]:
-        """Returns metadata for all 5 FR-035 scenario types."""
+        """Returns metadata for all 5 scenario types."""
         return SCENARIO_CONFIGS
 
     @classmethod
@@ -267,7 +266,7 @@ class ScenarioAnalysisEngine:
         base: Dict[str, float]
     ) -> Dict[str, Any]:
         """
-        FR-036: Estimate financial impact under each scenario.
+        Estimate financial impact under each scenario.
         Computes exact delta and post-shock values for Revenue, EBITDA, Net Profit, Cash Flow, and EPS.
         """
         rev = base["revenue"]
@@ -553,8 +552,7 @@ class ScenarioAnalysisEngine:
         parameters: Optional[Dict[str, Any]] = None
     ) -> Dict[str, Any]:
         """
-        Main entry point for FR-034 to FR-036:
-        Runs what-if simulation, calculates quantitative impact, leverages ChromaDB RAG,
+        Main entry point for to Runs what-if simulation, calculates quantitative impact, leverages ChromaDB RAG,
         synthesizes LangChain narrative, and persists in ScenarioRun table.
         """
         ticker_upper = ticker.upper().strip()
@@ -573,7 +571,7 @@ class ScenarioAnalysisEngine:
         # 1. Fetch baseline
         baseline = cls._get_baseline_metrics(db, ticker_upper)
 
-        # 2. Compute quantitative shock (FR-036)
+        # 2. Compute quantitative shock
         impacts = cls._compute_quantitative_shock(scenario_type_upper, params, baseline)
 
         # 3. Retrieve relevant ChromaDB context

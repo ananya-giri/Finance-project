@@ -61,7 +61,7 @@ class PredictionEngine:
 
     @staticmethod
     def _get_demand_data(db: Session, ticker: str, period_type: str = "ANNUAL") -> pd.DataFrame:
-        """FR-029: Demand volume index proxy normalized to base 100.0."""
+        """Demand volume index proxy normalized to base 100.0."""
         from sqlalchemy import asc
         company = db.query(Company).filter(Company.ticker == ticker.upper()).first()
         if not company:
@@ -105,7 +105,7 @@ class PredictionEngine:
     @staticmethod
     def _run_prophet(df: pd.DataFrame, future_periods: int, is_quarterly: bool = False) -> Tuple[List[Dict], Dict]:
         """Run Prophet model and return forecasts + metrics.
-        FR-030: When is_quarterly=True, returns 4 future quarters with proper 'Q1 YYYY' labels.
+        When is_quarterly=True, returns 4 future quarters with proper 'Q1 YYYY' labels.
         If the Prophet library is not installed in this environment the model
         is reported UNAVAILABLE (mape None) instead of a fake FAILED row
         with MAPE 999999 — a missing library is not a measured error.
@@ -121,7 +121,7 @@ class PredictionEngine:
             train_df = df[["ds", "y"]].copy()
             model.fit(train_df)
 
-            # FR-030: For quarterly use QE freq, for annual use YE
+            # For quarterly use QE freq, for annual use YE
             freq = "QE" if is_quarterly else "YE"
             future = model.make_future_dataframe(periods=future_periods, freq=freq)
             forecast = model.predict(future)
@@ -346,9 +346,9 @@ class PredictionEngine:
 
     @classmethod
     def run_prediction(cls, db: Session, ticker: str, forecast_type: str, horizon: str) -> Dict[str, Any]:
-        """Main entry point: run all models, compare, store results (FR-028 to FR-032).
-        FR-029: DEMAND type uses revenue growth rate as proxy.
-        FR-030: QUARTERLY horizon returns 4 future quarters with 'Q1 YYYY' labels.
+        """Main entry point: run all models, compare, store results .
+        DEMAND type uses revenue growth rate as proxy.
+        QUARTERLY horizon returns 4 future quarters with 'Q1 YYYY' labels.
         """
         run_id = str(uuid.uuid4())[:16]
         forecast_type_upper = forecast_type.upper()
@@ -356,7 +356,7 @@ class PredictionEngine:
         future_periods = HORIZON_PERIODS.get(horizon_upper, 1)
         is_quarterly = (horizon_upper == "QUARTERLY")
 
-        # FR-029: DEMAND type uses demand index series (base 100)
+        # DEMAND type uses demand index series (base 100)
         period_type = "QUARTERLY" if is_quarterly else "ANNUAL"
         if forecast_type_upper == "DEMAND":
             df = cls._get_demand_data(db, ticker, period_type)
@@ -370,7 +370,7 @@ class PredictionEngine:
             ]
         else:
             metric_field = METRIC_FIELDS.get(forecast_type_upper, "revenue")
-            # FR-030: Fetch quarterly data when horizon is QUARTERLY
+            # Fetch quarterly data when horizon is QUARTERLY
             try:
                 df = cls._get_historical_data(db, ticker, metric_field, period_type)
             except ValueError:
@@ -386,7 +386,7 @@ class PredictionEngine:
                 for _, row in df.iterrows()
             ]
 
-        # Run all models (FR-031) — pass is_quarterly flag for proper labels
+        # Run all models — pass is_quarterly flag for proper labels
         models_data = []
         all_forecasts = {}
 
@@ -421,7 +421,7 @@ class PredictionEngine:
             models_data.append(model_result)
             all_forecasts[model_name] = forecasts
 
-        # RandomForest profit model (FR-020, trained on 47,692 quarterly
+        # RandomForest profit model (, trained on 47,692 quarterly
         # records): for PROFIT + QUARTERLY it is the one-quarter-ahead
         # profit forecast, shown alongside the time-series models so the
         # Forecasting Agent and /predictions agree on next-quarter profit.
@@ -466,7 +466,7 @@ class PredictionEngine:
                     "upper": next_ni * 1.15,
                 }]
 
-        # Auto-select best model by MAPE (FR-032), skipping degenerate
+        # Auto-select best model by MAPE, skipping degenerate
         # forecasts: a model that predicts the same flat value for every
         # future period while history varies (e.g. an XGBoost trained on
         # 2 lag samples) must not win on a 1-point holdout MAPE.
@@ -553,7 +553,7 @@ class PredictionEngine:
         )
         db.add(run)
 
-        # Update model registry (FR-032)
+        # Update model registry
         for m in models_data:
             reg = ModelRegistry(
                 ticker=ticker.upper(),
@@ -586,7 +586,7 @@ class PredictionEngine:
 
     @classmethod
     def retrain_models(cls, db: Session, ticker: str) -> Dict[str, Any]:
-        """FR-033: Retrain prediction models for a ticker with latest data.
+        """Retrain prediction models for a ticker with latest data.
         Updates retrained_at on existing PredictionRun rows and logs to DB.
         """
         retrained_at = datetime.utcnow()
@@ -600,7 +600,7 @@ class PredictionEngine:
             except Exception as e:
                 results.append({"forecast_type": ft, "status": "FAILED", "error": str(e)})
 
-        # FR-033: Update retrained_at on all existing PredictionRun rows for this ticker
+        # Update retrained_at on all existing PredictionRun rows for this ticker
         try:
             existing_runs = db.query(PredictionRun).filter(
                 PredictionRun.ticker == ticker.upper()

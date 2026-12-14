@@ -122,11 +122,11 @@ def _mmr_select(items, top_k, lambda_relevance=0.85):
 class RAGService:
     """
     Function 2.3 — Knowledge Management and RAG
-    FR-010: Document Chunking & Persistent Vector Storage (idempotent, SHA-256 hashes)
-    FR-011: Semantic Retrieval (cosine similarity over BAAI/bge-small-en-v1.5 embeddings)
-    FR-012: Source Attribution & Citation Tracking
-    FR-013: Multi-Attribute Metadata Filtering (ticker, doc_type, period, industry, geography, confidence)
-    FR-014: Grounded Recommendations with explicit Insufficient Evidence handling
+    Document Chunking & Persistent Vector Storage (idempotent, SHA-256 hashes)
+    Semantic Retrieval (cosine similarity over BAAI/bge-small-en-v1.5 embeddings)
+    Source Attribution & Citation Tracking
+    Multi-Attribute Metadata Filtering (ticker, doc_type, period, industry, geography, confidence)
+    Grounded Recommendations with explicit Insufficient Evidence handling
     """
 
     @staticmethod
@@ -237,7 +237,7 @@ class RAGService:
         force: bool = False
     ) -> Dict[str, Any]:
         """
-        FR-010: Idempotent Document Chunking & Vector Indexing.
+        Idempotent Document Chunking & Vector Indexing.
         - Calculates SHA-256 content hashes.
         - Idempotent: If content hash is unchanged and chunks exist, avoids duplicate chunks.
         - If content changes or forced, updates existing chunks safely without deleting unrelated documents.
@@ -433,7 +433,7 @@ class RAGService:
     @staticmethod
     def index_all_unindexed(db: Session, force: bool = False) -> Dict[str, Any]:
         """
-        FR-010: Indexes all unstructured documents currently present in the knowledge base.
+        Indexes all unstructured documents currently present in the knowledge base.
         - Unindexed documents: extracted, chunked, and vector embeddings generated.
         - Existing documents: verified against SHA-256 hash. If unchanged, preserved with zero duplicate chunks.
           If content changed or force=True, chunks safely updated without affecting unrelated documents.
@@ -492,7 +492,7 @@ class RAGService:
         hybrid: bool = True
     ) -> Dict[str, Any]:
         """
-        FR-011, FR-012, FR-013: Semantic Retrieval with Multi-Attribute Metadata Filtering
+        Semantic Retrieval with Multi-Attribute Metadata Filtering
         and Near-Duplicate Suppression.
 
         Cross-company isolation is enforced in SQL on both the chunk ticker
@@ -560,7 +560,7 @@ class RAGService:
             if not is_evidence_eligible(doc_meta, include_sample=include_sample):
                 continue
 
-            # FR-013: Apply remaining metadata filters
+            # Apply remaining metadata filters
             if industry and industry.upper() != "ALL":
                 chunk_ind = str(meta.get("industry", "")).upper()
                 if industry.upper() not in chunk_ind:
@@ -697,7 +697,7 @@ class RAGService:
         top_k: int = 4
     ) -> Dict[str, Any]:
         """
-        FR-014: Grounded Recommendations & RAG Synthesis.
+        Grounded Recommendations & RAG Synthesis.
         - Strictly requires evidence citations for factual claims.
         - Guardrail: Returns explicit INSUFFICIENT_EVIDENCE if no matching evidence meets threshold.
         """

@@ -6,7 +6,7 @@ logger = logging.getLogger("explainability_agent")
 
 class ExplainabilityAgent(BaseAgent):
     """
-    FR-022: Explainability Agent
+    Explainability Agent
     Provides transparent causal reasoning, factor contribution weighting,
     counter-factual trigger analysis, and evidentiary provenance behind strategic recommendations.
     """
@@ -15,7 +15,6 @@ class ExplainabilityAgent(BaseAgent):
     role: str = "Strategic Reasoning & Decision Attribution Specialist"
     description: str = "Decomposes strategic recommendations into transparent factor contributions, step-by-step causal chains, and counterfactual sensitivity thresholds."
     version: str = "2.0.0"
-    fr_code: str = "FR-022"
     capabilities: List[str] = [
         "Multi-Factor Strategic Attribution Decomposition",
         "Step-by-Step Causal Reasoning Chain Generation",
@@ -52,11 +51,11 @@ class ExplainabilityAgent(BaseAgent):
             "geopolitical_safety": 0.15,
         }
         labels = {
-            "financial_performance": "Historical Financial Performance (FR-016)",
-            "industry_competitiveness": "Industry Dynamics & Competitive Moat (FR-019)",
-            "forward_projections": "Future Financial Projections (FR-020)",
-            "macroeconomic_climate": "Macroeconomic Climate (FR-017)",
-            "geopolitical_safety": "Geopolitical Safety (FR-018)",
+            "financial_performance": "Historical Financial Performance",
+            "industry_competitiveness": "Industry Dynamics & Competitive Moat",
+            "forward_projections": "Future Financial Projections",
+            "macroeconomic_climate": "Macroeconomic Climate",
+            "geopolitical_safety": "Geopolitical Safety",
         }
         factor_attribution = []
         total_contribution = 0.0

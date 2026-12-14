@@ -8,16 +8,17 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from backend.app.database import init_db
-from backend.app.config import SCHEDULER_ENABLED
+from backend.app.config import CORS_ORIGINS, SCHEDULER_ENABLED
 from backend.app.services.scheduler_service import SchedulerService
 from backend.app.api.router import router
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # Startup: Initialize Database and Start FR-004 Scheduler
+    # Startup: Initialize Database and Start scheduler
     init_db()
     if SCHEDULER_ENABLED:
         SchedulerService.start()
@@ -27,18 +28,22 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Agentic AI Financial Intelligence & Data Management Platform",
-    description="FinIntel: FR-001–FR-004 data management, FR-005–FR-009 market intelligence, FR-010–FR-014 knowledge/RAG, FR-015–FR-023 multi-agent system, FR-024–FR-027 impact assessment, FR-028–FR-033 predictive analytics, FR-034–FR-036 scenarios, FR-037–FR-040 recommendations, FR-041–FR-044 explainability, FR-045–FR-047 multilingual chat.",
+    description="FinIntel: data management, market intelligence, knowledge/RAG, multi-agent system, impact assessment, predictive analytics, scenarios, recommendations, explainability, multilingual chat.",
     version="1.0.0",
     lifespan=lifespan
 )
 
-# CORS Configuration
+# Compress large JSON responses (orchestration dossiers, reports).
+app.add_middleware(GZipMiddleware, minimum_size=1024)
+
+# CORS: explicit origins from configuration, never a wildcard with
+# credentials. Set FININTEL_CORS_ORIGINS for deployed frontends.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=CORS_ORIGINS,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
 # Include API Router

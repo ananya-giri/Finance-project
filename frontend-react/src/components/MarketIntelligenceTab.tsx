@@ -57,7 +57,7 @@ export const MarketIntelligenceTab: React.FC = () => {
             <Globe className="w-5 h-5" />
           </div>
           <div>
-            <h2 className="text-xl font-black text-slate-800">Market Intelligence & Indicators (FR-005–009)</h2>
+            <h2 className="text-xl font-black text-slate-800">Market Intelligence & Indicators</h2>
             <p className="text-xs text-slate-500">
               Macroeconomic indicators, geopolitical risk tracking, sentiment classification, and country/sector impact matrix.
             </p>
@@ -119,7 +119,7 @@ export const MarketIntelligenceTab: React.FC = () => {
           <div className="flex items-center gap-2 mb-4">
             <Newspaper className="w-4 h-4 text-indigo-600" />
             <h3 className="text-sm font-bold text-slate-700 uppercase tracking-wider">
-              Geopolitical & Policy Events (FR-006 & FR-008)
+              Geopolitical & Policy Events
             </h3>
           </div>
 
@@ -158,7 +158,7 @@ export const MarketIntelligenceTab: React.FC = () => {
           <div className="flex items-center gap-2 mb-4">
             <ShieldCheck className="w-4 h-4 text-indigo-600" />
             <h3 className="text-sm font-bold text-slate-700 uppercase tracking-wider">
-              Country & Sector Risk Matrix (FR-009)
+              Country & Sector Risk Matrix
             </h3>
           </div>
 

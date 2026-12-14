@@ -8,7 +8,7 @@ logger = logging.getLogger("recommendation_agent")
 
 class RecommendationAgent(BaseAgent):
     """
-    FR-021: Recommendation Agent
+    Recommendation Agent
     Synthesizes intelligence from the Financial Analysis, Economic Intelligence,
     Geopolitical Risk, Industry Intelligence, and Forecasting agents to formulate
     actionable, multi-horizon strategic and capital allocation recommendations.
@@ -18,7 +18,6 @@ class RecommendationAgent(BaseAgent):
     role: str = "Chief Strategic Investment & Capital Allocation Officer"
     description: str = "Synthesizes multi-agent telemetry to formulate actionable corporate strategy, capital allocation directives, and risk mitigation roadmaps."
     version: str = "1.0.0"
-    fr_code: str = "FR-021"
     capabilities: List[str] = [
         "Holistic Multi-Domain Strategic Synthesis",
         "Capital Allocation Prioritization (R&D, Deleveraging, Dividends/Buybacks)",
@@ -44,7 +43,7 @@ class RecommendationAgent(BaseAgent):
         # Invert geo risk so higher = safer
         geo_safety_score = max(0.0, 100.0 - geo_risk_idx)
         ind_score = ind_data.get("industry_health_score") or 50.0  # neutral when no industry evidence
-        
+
         # Forecast score based on base CAGR
         base_cagr = fc_data.get("scenarios", {}).get("base_case", {}).get("assumed_growth_cagr_pct", 8.0)
         fc_score = min(100.0, max(20.0, 50.0 + (base_cagr * 3.5)))

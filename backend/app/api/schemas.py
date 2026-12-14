@@ -22,7 +22,7 @@ class CompanyResponse(BaseModel):
 
 
 # ============================================================================
-# Section 2.9: Explainable AI & SHAP Schemas (FR-041 to FR-044)
+# Explainable AI & SHAP Schemas
 # ============================================================================
 
 class PredictionExplainRequest(BaseModel):
@@ -146,7 +146,7 @@ class PredictionHistoryItem(BaseModel):
 
 
 # ============================================================================
-# Section 2.7: Scenario Analysis Schemas (FR-034 to FR-036)
+# Scenario Analysis Schemas
 # ============================================================================
 
 class ScenarioRunRequest(BaseModel):
@@ -208,7 +208,7 @@ class ScenarioHistoryItem(BaseModel):
 
 
 # ============================================================================
-# Section 2.8: Recommendation Generation Schemas (FR-037 to FR-040)
+# Recommendation Generation Schemas
 # ============================================================================
 
 class RecommendationGenerateRequest(BaseModel):
@@ -254,14 +254,14 @@ class RecommendationHistoryItem(BaseModel):
 
 class IngestHistoryRequest(BaseModel):
     ticker: str = Field(..., description="Stock ticker symbol, e.g. AAPL, MSFT, TSLA")
-    minimum_years: int = Field(5, description="Minimum historical years to ingest (FR-001)")
+    minimum_years: int = Field(5, description="Minimum historical years to ingest")
 
 class StructuredMetricItem(BaseModel):
     id: int
     fiscal_period: str
     period_end_date: str
     year: int
-    # 10 Core FR-003 Metrics:
+    # 10 Core Metrics:
     revenue: Optional[float] = None
     ebitda: Optional[float] = None
     ebit: Optional[float] = None
@@ -299,7 +299,7 @@ class DocumentItem(BaseModel):
 
 
 # ============================================================================
-# Section 2.9: Explainable AI & SHAP Schemas (FR-041 to FR-044)
+# Explainable AI & SHAP Schemas
 # ============================================================================
 
 class UpdateLogItem(BaseModel):
@@ -317,7 +317,7 @@ class UpdateLogItem(BaseModel):
 
 
 # ============================================================================
-# Section 2.9: Explainable AI & SHAP Schemas (FR-041 to FR-044)
+# Explainable AI & SHAP Schemas
 # ============================================================================
 
 class SchedulerStatusResponse(BaseModel):
@@ -329,7 +329,7 @@ class SchedulerStatusResponse(BaseModel):
     recent_audit_logs: List[Dict[str, Any]]
 
 # ============================================================================
-# FR-005 to FR-009: Market Intelligence Schemas
+# to Market Intelligence Schemas
 # ============================================================================
 
 class EconomicIndicatorItem(BaseModel):
@@ -352,7 +352,7 @@ class EconomicIndicatorItem(BaseModel):
 
 
 # ============================================================================
-# Section 2.9: Explainable AI & SHAP Schemas (FR-041 to FR-044)
+# Explainable AI & SHAP Schemas
 # ============================================================================
 
 class MarketEventItem(BaseModel):
@@ -378,7 +378,7 @@ class MarketEventItem(BaseModel):
 
 
 # ============================================================================
-# Section 2.9: Explainable AI & SHAP Schemas (FR-041 to FR-044)
+# Explainable AI & SHAP Schemas
 # ============================================================================
 
 class CreateMarketEventRequest(BaseModel):
@@ -419,7 +419,7 @@ class MarketIntelligenceDashboardResponse(BaseModel):
     continuous_collection_active: bool
 
 # ============================================================================
-# FR-010 to FR-014: Knowledge Management & RAG Schemas
+# to Knowledge Management & RAG Schemas
 # ============================================================================
 
 class RAGSearchRequest(BaseModel):
@@ -526,7 +526,7 @@ class RAGIndexAllResponse(BaseModel):
     details: List[RAGIndexDetailItem]
 
 # ============================================================================
-# Section 2.4: Multi-Agent Orchestration Schemas (FR-015 to FR-023)
+# Multi-Agent Orchestration Schemas
 # ============================================================================
 
 class AgentMetadataItem(BaseModel):
@@ -536,7 +536,6 @@ class AgentMetadataItem(BaseModel):
     description: str
     version: str
     capabilities: List[str]
-    fr_code: str
 
 class AgentRunRequest(BaseModel):
     ticker: str = Field(..., description="Target company ticker, e.g. AAPL, TSLA, TCS")
@@ -589,5 +588,5 @@ class OrchestrationHistoryItem(BaseModel):
 
 
 # ============================================================================
-# Section 2.9: Explainable AI & SHAP Schemas (FR-041 to FR-044)
+# Explainable AI & SHAP Schemas
 # ============================================================================

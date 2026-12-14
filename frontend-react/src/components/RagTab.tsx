@@ -75,9 +75,9 @@ export const RagTab: React.FC<RagTabProps> = ({ selectedTicker }) => {
             <BrainCircuit className="w-5 h-5" />
           </div>
           <div>
-            <h2 className="text-xl font-black text-slate-800">Knowledge Base & Semantic RAG (FR-010–014)</h2>
+            <h2 className="text-xl font-black text-slate-800">Knowledge Base & Semantic RAG</h2>
             <p className="text-xs text-slate-500">
-              ChromaDB persistent vector store, LangChain cosine similarity retrieval, and citation-grounded LLM synthesis.
+              Hybrid BM25 + vector search over verified documents, with citation-grounded answers.
             </p>
           </div>
         </div>
@@ -88,7 +88,7 @@ export const RagTab: React.FC<RagTabProps> = ({ selectedTicker }) => {
           className="clay-btn clay-btn-secondary py-2 px-4 text-xs font-bold"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${indexing ? 'animate-spin' : ''}`} />
-          Re-Index ChromaDB
+          Rebuild Search Index
         </button>
       </div>
 
@@ -126,7 +126,7 @@ export const RagTab: React.FC<RagTabProps> = ({ selectedTicker }) => {
       {answer && (
         <div className="clay-card p-6 border-l-4 border-indigo-500 bg-gradient-to-br from-indigo-50/40 to-white">
           <div className="flex items-center gap-2 mb-3 text-indigo-700 font-bold text-sm">
-            <Sparkles className="w-4 h-4" /> Grounded Synthesis (FR-014)
+            <Sparkles className="w-4 h-4" /> Grounded Synthesis
           </div>
           <p className="text-sm text-slate-700 leading-relaxed font-medium">{answer}</p>
         </div>
@@ -137,7 +137,7 @@ export const RagTab: React.FC<RagTabProps> = ({ selectedTicker }) => {
         <div className="clay-card p-6">
           <h3 className="text-sm font-bold text-slate-700 uppercase tracking-wider mb-4 flex items-center gap-2">
             <BookmarkCheck className="w-4 h-4 text-emerald-600" />
-            Retrieved Source Chunks & Traceability (FR-013)
+            Retrieved Source Chunks & Traceability
           </h3>
 
           <div className="space-y-4">

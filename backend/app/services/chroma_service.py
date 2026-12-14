@@ -1,6 +1,6 @@
 """
 ChromaDB Persistent Vector Store Service
-FR-010 to FR-014: Vector database for financial documents and market intelligence.
+to Vector database for financial documents and market intelligence.
 Uses chromadb.PersistentClient with sentence-transformers/all-MiniLM-L6-v2 embeddings.
 """
 

@@ -7,7 +7,7 @@ from backend.app.models.financial_statement import FinancialStatement
 
 class MetricsEngine:
     """
-    FR-003 Calculation & Storage Engine for structured financial metrics:
+    Calculation & Storage Engine for structured financial metrics:
     - Revenue
     - EBITDA
     - EBIT
@@ -62,9 +62,9 @@ class MetricsEngine:
 
         # 6. Cash Flow (Operating & Free)
         operating_cash_flow = (
-            data.get("operating_cash_flow") or 
-            data.get("cash_flow") or 
-            data.get("Operating Cash Flow") or 
+            data.get("operating_cash_flow") or
+            data.get("cash_flow") or
+            data.get("Operating Cash Flow") or
             data.get("Cash Flow From Continuing Operating Activities")
         )
         operating_cash_flow = float(operating_cash_flow) if operating_cash_flow is not None else None
@@ -190,7 +190,7 @@ class MetricsEngine:
     @staticmethod
     def update_company_history_status(db: Session, company: Company):
         """
-        Validates FR-001 (minimum 5 years of historical data) and updates company status.
+        Validates (minimum 5 years of historical data) and updates company status.
         """
         # Count distinct annual fiscal years
         annual_metrics = db.query(StructuredMetric).filter(
@@ -227,7 +227,7 @@ class MetricsEngine:
                 "fiscal_period": r.fiscal_period,
                 "period_end_date": str(r.period_end_date),
                 "year": r.period_end_date.year,
-                # All 10 FR-003 Metrics:
+                # All 10 Metrics:
                 "revenue": r.revenue,
                 "ebitda": r.ebitda,
                 "ebit": r.ebit,
