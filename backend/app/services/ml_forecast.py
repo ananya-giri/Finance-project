@@ -1,5 +1,5 @@
 """
-FR-020 (Step 4, 2026-11-26): Machine-learning profit forecast.
+(Step 4, 2026-11-26): Machine-learning profit forecast.
 
 Loads the trained RandomForest (backend/models/finance_best_model.pkl —
 local file, never committed; see .gitignore) and predicts next-quarter

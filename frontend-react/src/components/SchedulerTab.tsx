@@ -67,9 +67,9 @@ export const SchedulerTab: React.FC<SchedulerTabProps> = ({ selectedTicker }) =>
             <Clock className="w-5 h-5" />
           </div>
           <div>
-            <h2 className="text-xl font-black text-slate-800">Auto-Monitoring & Freshness Engine (FR-004)</h2>
+            <h2 className="text-xl font-black text-slate-800">Auto-Monitoring & Freshness Engine</h2>
             <p className="text-xs text-slate-500">
-              Continuous background polling of SEC/Yahoo financial filings with automatic ML retraining triggering (FR-033).
+              Scheduled data refresh and monitoring jobs. Jobs run only when the scheduler is enabled.
             </p>
           </div>
         </div>
@@ -120,7 +120,7 @@ export const SchedulerTab: React.FC<SchedulerTabProps> = ({ selectedTicker }) =>
 
         <div className="clay-card p-5">
           <p className="text-xs font-bold text-slate-400 uppercase">Automated Retraining</p>
-          <h3 className="text-xl font-black text-slate-800 mt-2">Enabled (FR-033)</h3>
+          <h3 className="text-xl font-black text-slate-800 mt-2">Enabled</h3>
           <p className="text-[11px] text-emerald-600 font-semibold mt-1">Prophet · ARIMA · XGBoost</p>
         </div>
       </div>

@@ -58,9 +58,9 @@ export const DocumentsTab: React.FC<DocumentsTabProps> = ({ documents, selectedT
             <FileUp className="w-5 h-5" />
           </div>
           <div>
-            <h2 className="text-xl font-black text-slate-800">Document Upload & Parsing (FR-002)</h2>
+            <h2 className="text-xl font-black text-slate-800">Document Upload & Parsing</h2>
             <p className="text-xs text-slate-500">
-              Upload PDF, TXT, or MD documents. Automatically computes SHA-256 integrity hash, parses text chunks, and indexes into ChromaDB for RAG traceability (FR-044).
+              Upload PDF, TXT, or MD documents. Automatically computes SHA-256 integrity hash, parses text chunks, and indexes it for evidence search and traceability.
             </p>
           </div>
         </div>
@@ -77,7 +77,7 @@ export const DocumentsTab: React.FC<DocumentsTabProps> = ({ documents, selectedT
                 className="w-full clay-input font-bold tracking-wider" required />
             </div>
             <div>
-              <label className="block text-xs font-bold text-slate-600 mb-1.5">Document Type (FR-002)</label>
+              <label className="block text-xs font-bold text-slate-600 mb-1.5">Document Type</label>
               <select value={docType} onChange={(e) => setDocType(e.target.value)} className="w-full clay-input">
                 {DOC_TYPES.map((dt) => (<option key={dt} value={dt}>{dt}</option>))}
               </select>

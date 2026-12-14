@@ -9,7 +9,7 @@ logger = logging.getLogger("financial_analysis_agent")
 
 class FinancialAnalysisAgent(BaseAgent):
     """
-    FR-016: Financial Analysis Agent
+    Financial Analysis Agent
     Analyzes historical company performance over a minimum 5-year timeline.
     Evaluates growth rates (CAGR), profitability trends, balance sheet leverage,
     cash flow quality, and operational efficiency.
@@ -19,7 +19,6 @@ class FinancialAnalysisAgent(BaseAgent):
     role: str = "Historical Financial Performance Specialist"
     description: str = "Analyzes 5-year historical financial statements, computes growth CAGRs, evaluates margin resilience, capital efficiency, and solvency metrics."
     version: str = "1.0.0"
-    fr_code: str = "FR-016"
     capabilities: List[str] = [
         "5-Year Revenue & Earnings CAGR Calculation",
         "Operating & Gross Margin Trajectory Analysis",
@@ -41,10 +40,10 @@ class FinancialAnalysisAgent(BaseAgent):
                 agent_name=self.name,
                 status="COMPLETED",
                 confidence_score=0.40,
-                summary=f"No ingested historical financial records found for ticker {ticker}. Ingestion (FR-001) required for comprehensive audit.",
+                summary=f"No ingested historical financial records found for ticker {ticker}. Ingestion required for comprehensive audit.",
                 key_insights=[
                     f"Ticker {ticker} is not yet registered in the historical repository.",
-                    "Execute FR-001 historical ingestion to populate 5-year statements."
+                    "Execute historical ingestion to populate 5-year statements."
                 ],
                 data={
                     "ticker": ticker,
@@ -78,7 +77,7 @@ class FinancialAnalysisAgent(BaseAgent):
                 status="COMPLETED",
                 confidence_score=0.50,
                 summary=f"Company profile exists for {company.name} ({ticker}), but zero structured metrics are available.",
-                key_insights=["Financial metrics calculation engine (FR-003) must be triggered."],
+                key_insights=["Financial metrics calculation engine must be triggered."],
                 data={"ticker": ticker, "company_name": company.name, "composite_score": 50.0, "verdict": "UNCOMPUTED_METRICS"}
             )
 

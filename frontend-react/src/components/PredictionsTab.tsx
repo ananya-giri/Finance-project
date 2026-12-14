@@ -63,7 +63,7 @@ export const PredictionsTab: React.FC<PredictionsTabProps> = ({ selectedTicker }
     setRetraining(true);
     try {
       await retrainPredictions(selectedTicker);
-      setMsg(`Periodic model retraining (FR-033) successfully triggered for ${selectedTicker}.`);
+      setMsg(`Periodic model retraining successfully triggered for ${selectedTicker}.`);
     } catch (err: any) {
       setMsg(err?.response?.data?.detail || err?.message || `Retraining failed for ${selectedTicker}.`);
     } finally {
@@ -88,7 +88,7 @@ export const PredictionsTab: React.FC<PredictionsTabProps> = ({ selectedTicker }
             <LineChart className="w-5 h-5" />
           </div>
           <div>
-            <h2 className="text-xl font-black text-slate-800">Predictive Analytics & Forecasting (FR-028–033)</h2>
+            <h2 className="text-xl font-black text-slate-800">Predictive Analytics & Forecasting</h2>
             <p className="text-xs text-slate-500">
               Multi-model comparison (Prophet, ARIMA, XGBoost/GBR, Linear Regression) with auto-selection by RMSE/R².
             </p>
@@ -101,7 +101,7 @@ export const PredictionsTab: React.FC<PredictionsTabProps> = ({ selectedTicker }
           className="clay-btn clay-btn-secondary py-2 px-4 text-xs font-bold"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${retraining ? 'animate-spin' : ''}`} />
-          Retrain All Models (FR-033)
+          Retrain All Models
         </button>
       </div>
 
@@ -119,7 +119,7 @@ export const PredictionsTab: React.FC<PredictionsTabProps> = ({ selectedTicker }
             {/* Target Selector */}
             <div>
               <label className="block text-xs font-bold text-slate-600 uppercase mb-2">
-                1. Target Metric (FR-029)
+                1. Target Metric
               </label>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                 {targets.map((t) => (
@@ -142,7 +142,7 @@ export const PredictionsTab: React.FC<PredictionsTabProps> = ({ selectedTicker }
             {/* Horizon Selector */}
             <div>
               <label className="block text-xs font-bold text-slate-600 uppercase mb-2">
-                2. Forecast Horizon (FR-030)
+                2. Forecast Horizon
               </label>
               <div className="grid grid-cols-2 gap-2">
                 {horizons.map((h) => (
@@ -174,14 +174,14 @@ export const PredictionsTab: React.FC<PredictionsTabProps> = ({ selectedTicker }
               </>
             ) : (
               <>
-                <Play className="w-4 h-4" /> Run Multi-Model Forecast (FR-028 & FR-031)
+                <Play className="w-4 h-4" /> Run Multi-Model Forecast
               </>
             )}
           </button>
         </form>
       </div>
 
-      {/* ML profit-growth forecast: intervals + historical performance (Phase 2) */}
+      {/* ML profit-growth forecast: intervals + historical performance */}
       <div className="clay-card p-6">
         <h3 className="text-sm font-bold text-slate-700 uppercase tracking-wider mb-3">
           ML Profit-Growth Forecast — {selectedTicker}
@@ -217,13 +217,13 @@ export const PredictionsTab: React.FC<PredictionsTabProps> = ({ selectedTicker }
         )}
       </div>
 
-      {/* Model Benchmark Comparison Table (FR-032) — real run results only */}
+      {/* Model Benchmark Comparison Table — real run results only */}
       <div className="clay-card p-6">
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2">
             <Award className="w-5 h-5 text-amber-500" />
             <h3 className="text-sm font-bold text-slate-700 uppercase tracking-wider">
-              Automatic Model Benchmark & Best Selection (FR-032)
+              Automatic Model Benchmark & Best Selection
             </h3>
           </div>
           <span className="clay-badge bg-emerald-100 text-emerald-800 text-xs">

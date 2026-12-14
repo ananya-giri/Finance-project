@@ -3,7 +3,7 @@ from sqlalchemy import Column, Integer, String, Float, Text, DateTime
 from backend.app.database import Base
 
 class StrategicRecommendationReport(Base):
-    """FR-037 to FR-040: Stores generated strategic recommendations ranked by priority with justification."""
+    """to Stores generated strategic recommendations ranked by priority with justification."""
     __tablename__ = "recommendation_reports"
 
     id = Column(Integer, primary_key=True, index=True)

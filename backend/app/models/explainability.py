@@ -4,7 +4,7 @@ from backend.app.database import Base
 
 class ExplainabilityRun(Base):
     """
-    FR-041 to FR-044: Stores explainability telemetry, SHAP feature importance values,
+    to Stores explainability telemetry, SHAP feature importance values,
     key recommendation drivers, and source document traceability citations.
     """
     __tablename__ = "explainability_runs"

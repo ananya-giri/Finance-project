@@ -8,7 +8,7 @@ logger = logging.getLogger("economic_intelligence_agent")
 
 class EconomicIntelligenceAgent(BaseAgent):
     """
-    FR-017: Economic Intelligence Agent
+    Economic Intelligence Agent
     Monitors macroeconomic indicators across interest rates, inflation metrics,
     foreign exchange rates, commodities, and benchmark indices.
     Evaluates macroeconomic regime, cost of capital, and currency translation impacts.
@@ -18,7 +18,6 @@ class EconomicIntelligenceAgent(BaseAgent):
     role: str = "Macroeconomic Climate & Systemic Risk Specialist"
     description: str = "Monitors real-time and historical economic indicators (Fed funds, CPI, FX, commodities), computes macro sensitivity, and diagnoses systemic headwinds."
     version: str = "1.0.0"
-    fr_code: str = "FR-017"
     capabilities: List[str] = [
         "Multi-Asset Macroeconomic Monitoring (Rates, CPI, FX, Energy)",
         "Macro Regime Diagnosis (Hawkish Restrictive vs Easing Stimulative)",
@@ -44,7 +43,7 @@ class EconomicIntelligenceAgent(BaseAgent):
                 agent_name=self.name,
                 status="COMPLETED",
                 confidence_score=0.50,
-                summary="No live macroeconomic indicators found in database. Market intelligence sync (FR-005) recommended.",
+                summary="No live macroeconomic indicators found in database. Market intelligence sync recommended.",
                 key_insights=["Trigger market intelligence synchronization to collect live indicators."],
                 data={"macro_score": 50.0, "regime": "NEUTRAL_BASE"}
             )

@@ -117,7 +117,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
     {
       label: 'Scheduler Engine',
       value: schedulerActive ? 'Running' : 'Off',
-      sub: schedulerActive ? 'FR-004 auto-monitoring on' : 'enable FININTEL_SCHEDULER_ENABLED',
+      sub: schedulerActive ? 'auto-monitoring on' : 'enable FININTEL_SCHEDULER_ENABLED',
       icon: Clock,
       color: 'from-emerald-500 to-teal-600',
     },
@@ -289,11 +289,11 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
             <p className="text-xs text-slate-500 mb-5">Access high-impact intelligence workflows</p>
             <div className="space-y-3">
               {[
-                { tab: 'orchestration', fr: 'FR-023', title: 'Multi-Agent Consensus', desc: 'Parallel agents, disagreement, adjusted conviction' },
-                { tab: 'scenarios', fr: 'FR-035', title: 'Shocks & Monte Carlo', desc: 'What-if scenarios with simulation percentiles' },
-                { tab: 'impact', fr: 'FR-024', title: 'Impact Assessment', desc: 'Quantified event impact on financials' },
-                { tab: 'explainability', fr: 'FR-043', title: 'SHAP Explainability', desc: 'Exact attribution and counterfactuals' },
-                { tab: 'chat', fr: 'FR-045', title: 'Multilingual Chat', desc: 'Ask in Hindi, Spanish, French, German and more' },
+                { tab: 'orchestration', title: 'Multi-Agent Consensus', desc: 'Parallel agents, disagreement, adjusted conviction' },
+                { tab: 'scenarios', title: 'Shocks & Monte Carlo', desc: 'What-if scenarios with simulation percentiles' },
+                { tab: 'impact', title: 'Impact Assessment', desc: 'Quantified event impact on financials' },
+                { tab: 'explainability', title: 'SHAP Explainability', desc: 'Exact attribution and counterfactuals' },
+                { tab: 'chat', title: 'Multilingual Chat', desc: 'Ask in Hindi, Spanish, French, German and more' },
               ].map((item) => (
                 <button
                   key={item.tab}
@@ -302,7 +302,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
                 >
                   <div className="flex items-center gap-3">
                     <div className="w-9 h-9 rounded-xl bg-indigo-100 text-indigo-700 flex items-center justify-center font-bold text-xs">
-                      {item.fr}
+                      {item.title.charAt(0)}
                     </div>
                     <div>
                       <h4 className="text-xs font-bold text-slate-800">{item.title}</h4>

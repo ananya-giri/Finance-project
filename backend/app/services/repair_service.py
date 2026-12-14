@@ -134,7 +134,7 @@ def repair_seeded_events(db: Session, apply: bool = True) -> Dict[str, Any]:
 
 
 def reclassify_news_events(db: Session, apply: bool = True) -> Dict[str, Any]:
-    """Re-run FR-009 classification on stored non-sample news events."""
+    """Re-run classification on stored non-sample news events."""
     from backend.app.services.market_intelligence import MarketIntelligenceService
 
     changed = []

@@ -14,18 +14,18 @@ class Company(Base):
     country = Column(String(50), default="USA")
     currency = Column(String(10), default="USD")
     cik = Column(String(20), nullable=True)
-    
-    # Tracking & Data Completeness (FR-001)
+
+    # Tracking & Data Completeness
     years_of_data_available = Column(Integer, default=0)
     has_five_year_history = Column(Boolean, default=False)
     latest_fiscal_year = Column(Integer, nullable=True)
     latest_fiscal_period = Column(String(20), nullable=True)
     last_synced_at = Column(DateTime, nullable=True)
-    
-    # Automated Monitoring (FR-004)
+
+    # Automated Monitoring
     auto_sync_enabled = Column(Boolean, default=True)
     last_checked_for_updates = Column(DateTime, nullable=True)
-    
+
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 

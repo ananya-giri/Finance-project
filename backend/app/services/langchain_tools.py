@@ -1,6 +1,6 @@
 """
 LangChain Tools for FinIntel Multi-Agent System
-FR-015 to FR-023: Specialized tools used by CrewAI agents via LangChain.
+to Specialized tools used by CrewAI agents via LangChain.
 
 Thread-local DB context is set by the orchestrator before running a crew.
 """
@@ -230,7 +230,7 @@ def get_market_intelligence(category: str = "ALL") -> str:
 @tool
 def calculate_forecast(ticker: str, metric: str, periods: int) -> str:
     """Generate a financial forecast using historical data for a company.
-    
+
     Args:
         ticker: Company ticker symbol (e.g. AAPL)
         metric: Metric to forecast. Options: revenue, ebitda, net_profit,
@@ -259,7 +259,7 @@ def calculate_forecast(ticker: str, metric: str, periods: int) -> str:
                 f"Valid options: {', '.join(sorted(valid_metrics))}"
             )
 
-        # Covered metrics use the real prediction engine (FR-028–FR-032),
+        # Covered metrics use the real prediction engine ,
         # not the naive CAGR extrapolation below — so a CrewAI analysis
         # reports the same forecast as /predictions instead of a third,
         # different number for the same ticker and metric.
@@ -435,12 +435,12 @@ def get_company_info(ticker: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Tool 6: Scenario Analysis (FR-034 to FR-036)
+# Tool 6: Scenario Analysis
 # ---------------------------------------------------------------------------
 
 @tool
 def run_scenario_analysis(ticker: str, scenario_type: str, parameters_json: str = "{}") -> str:
-    """Run what-if scenario simulation and estimate financial impacts (FR-034 to FR-036).
+    """Run what-if scenario simulation and estimate financial impacts .
     scenario_type must be one of:
       CURRENCY_FLUCTUATION, TARIFF_INCREASE, INTEREST_RATE_CHANGE,
       SUPPLY_CHAIN_DISRUPTION, MARKET_DOWNTURN.
@@ -480,12 +480,12 @@ def run_scenario_analysis(ticker: str, scenario_type: str, parameters_json: str 
 
 
 # ---------------------------------------------------------------------------
-# Tool 7: Strategic Recommendations (FR-037 to FR-040)
+# Tool 7: Strategic Recommendations
 # ---------------------------------------------------------------------------
 
 @tool
 def generate_strategic_recommendations(ticker: str) -> str:
-    """Generate 6-Pillar priority-ranked strategic recommendations with financial justifications (FR-037 to FR-040).
+    """Generate 6-Pillar priority-ranked strategic recommendations with financial justifications .
     Covers Cost Optimization, Investment Prioritization, Risk Mitigation,
     Market Expansion, Pricing Strategies, and Capital Allocation."""
     try:

@@ -15,7 +15,7 @@ logger = logging.getLogger("scheduler_service")
 
 class SchedulerService:
     """
-    FR-004 Implementation:
+    Implementation:
     Automated Report Monitoring and Data Update Engine.
     Continuously monitors companies for newly available quarterly (10-Q)
     or annual (10-K) reports and automatically updates financial statements
@@ -101,12 +101,12 @@ class SchedulerService:
         db = SessionLocal()
         try:
             cls.run_update_check(db)
-            # FR-005 & FR-008: Continuous External Market Intelligence Collection
+            # Continuous External Market Intelligence Collection
             from backend.app.services.market_intelligence import MarketIntelligenceService
             MarketIntelligenceService.collect_all_indicators(db)
             MarketIntelligenceService.collect_live_market_news(db)
-            
-            # FR-033: Periodic prediction model retraining for tracked companies
+
+            # Periodic prediction model retraining for tracked companies
             from backend.app.services.prediction_engine import PredictionEngine
             companies = db.query(Company).filter(Company.auto_sync_enabled == True).all()
             for comp in companies:
@@ -122,7 +122,7 @@ class SchedulerService:
                 status="SUCCESS",
                 report_type_detected="ECONOMIC_INDICATORS_AND_NEWS",
                 fiscal_period_detected=datetime.utcnow().strftime("%Y-%m-%d"),
-                details="FR-005 & FR-008 & FR-033: Continuous collection of indicators, news sync, and periodic prediction model retraining completed."
+                details="& Continuous collection of indicators, news sync, and periodic prediction model retraining completed."
             )
             db.add(log)
             db.commit()
@@ -207,7 +207,7 @@ class SchedulerService:
         quarter: Optional[str] = None
     ) -> Dict[str, Any]:
         """
-        Dry-run demonstration of the FR-004 update path.
+        Dry-run demonstration of the update path.
 
         This NEVER writes simulated financials to the database. Earlier
         versions persisted hardcoded metrics as if a real report had been

@@ -8,7 +8,7 @@ logger = logging.getLogger("multi_agent")
 
 class AgentContext:
     """
-    FR-015: Shared execution context provided to every specialized AI agent.
+    Shared execution context provided to every specialized AI agent.
     Carries target ticker, database session, input parameters, and shared blackboard memory.
     """
     def __init__(
@@ -95,7 +95,7 @@ def evidence_confidence(
 
 class BaseAgent(ABC):
     """
-    FR-015: Abstract Base Class for Specialized AI Agents.
+    Abstract Base Class for Specialized AI Agents.
     Defines metadata, capabilities, lifecycle, and standardized execution wrapper.
     """
     agent_id: str = "BASE_AGENT"
@@ -104,7 +104,6 @@ class BaseAgent(ABC):
     description: str = "Base interface for all specialized financial agents"
     version: str = "1.0.0"
     capabilities: List[str] = []
-    fr_code: str = "FR-015"
 
     def get_metadata(self) -> Dict[str, Any]:
         return {
@@ -114,7 +113,6 @@ class BaseAgent(ABC):
             "description": self.description,
             "version": self.version,
             "capabilities": self.capabilities,
-            "fr_code": self.fr_code
         }
 
     def run(self, context: AgentContext) -> AgentResult:
@@ -154,7 +152,7 @@ class BaseAgent(ABC):
 
 class AgentRegistry:
     """
-    FR-015: Central Registry managing all specialized AI agents.
+    Central Registry managing all specialized AI agents.
     Provides introspection, discovery, and dynamic execution.
     """
     _agents: Dict[str, BaseAgent] = {}
@@ -162,7 +160,7 @@ class AgentRegistry:
     @classmethod
     def register(cls, agent: BaseAgent):
         cls._agents[agent.agent_id] = agent
-        logger.info(f"Registered Agent: {agent.agent_id} ({agent.name}) - {agent.fr_code}")
+        logger.info(f"Registered Agent: {agent.agent_id} ({agent.name})")
 
     @classmethod
     def get_agent(cls, agent_id: str) -> Optional[BaseAgent]:

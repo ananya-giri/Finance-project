@@ -1,8 +1,8 @@
-"""FR-045–FR-047: Multilingual financial chat.
+"""Multilingual financial chat.
 
-- FR-045: chat interface backend (frontend Chat tab + voice via Web Speech).
-- FR-046: natural-language questions in multiple languages.
-- FR-047: answers in the same language as the question.
+- chat interface backend (frontend Chat tab + voice via Web Speech).
+- natural-language questions in multiple languages.
+- answers in the same language as the question.
 
 Answers are grounded in stored FinIntel data: structured metrics, the ML
 forecast status, impact assessment, latest recommendation and RAG
@@ -250,8 +250,7 @@ class ChatService:
             ],
             "voice": "Browser Web Speech API (speech recognition + synthesis) in the Chat tab",
             "gemini_configured": bool(GOOGLE_API_KEY),
-            "fr_coverage": ["FR-045", "FR-046", "FR-047"],
-        }
+                    }
 
     @staticmethod
     def ask(

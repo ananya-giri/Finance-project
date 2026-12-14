@@ -1,19 +1,18 @@
 """
-Strategic Recommendation Service - FR-037, FR-038, FR-039, FR-040
-Generates comprehensive, priority-ranked strategic recommendations across 6 core pillars:
-  1. Cost Optimization (FR-038)
-  2. Investment Prioritization (FR-038)
-  3. Risk Mitigation (FR-038)
-  4. Market Expansion (FR-038)
-  5. Pricing Strategies (FR-038)
-  6. Capital Allocation (FR-038)
+Strategic Recommendation Service - Generates comprehensive, priority-ranked strategic recommendations across 6 core pillars:
+  1. Cost Optimization
+  2. Investment Prioritization
+  3. Risk Mitigation
+  4. Market Expansion
+  5. Pricing Strategies
+  6. Capital Allocation
 
 Leverages:
   - ChromaDB RAG vector search for corporate filings and competitive context
   - LangChain PromptTemplates + Google Gemini LLM for institutional justification synthesis
   - Multi-agent intelligence telemetry & structured financial ratios
-  - Priority ranking algorithm (FR-039)
-  - Granular financial justifications grounded in real corporate metrics (FR-040)
+  - Priority ranking algorithm
+  - Granular financial justifications grounded in real corporate metrics
 """
 
 import os
@@ -68,10 +67,10 @@ CATEGORY_CONFIG = {
 
 class RecommendationService:
     """
-    FR-037: Strategic Recommendation Generator
-    FR-038: 6 Core Recommendation Domains
-    FR-039: Priority-Ranked (High/Medium/Low, scored 0-100)
-    FR-040: Data-Grounded Justification
+    Strategic Recommendation Generator
+    6 Core Recommendation Domains
+    Priority-Ranked (High/Medium/Low, scored 0-100)
+    Data-Grounded Justification
     """
 
     @classmethod
@@ -163,7 +162,7 @@ class RecommendationService:
         rag_context: str
     ) -> List[Dict[str, Any]]:
         """
-        Synthesizes recommendations across all 6 FR-038 categories.
+        Synthesizes recommendations across all 6 categories.
         Computes priority score (0-100) based on financial metrics.
         """
         ticker = context["ticker"]
@@ -177,7 +176,7 @@ class RecommendationService:
         recommendations = []
 
         # -------------------------------------------------------------
-        # 1. COST OPTIMIZATION (FR-038)
+        # 1. COST OPTIMIZATION
         # -------------------------------------------------------------
         cost_score = 75.0
         if margin < 20.0:
@@ -213,7 +212,7 @@ class RecommendationService:
         })
 
         # -------------------------------------------------------------
-        # 2. INVESTMENT PRIORITIZATION (FR-038)
+        # 2. INVESTMENT PRIORITIZATION
         # -------------------------------------------------------------
         inv_score = 82.0
         if roe >= 25.0:
@@ -249,7 +248,7 @@ class RecommendationService:
         })
 
         # -------------------------------------------------------------
-        # 3. RISK MITIGATION (FR-038)
+        # 3. RISK MITIGATION
         # -------------------------------------------------------------
         risk_score = 70.0
         if debt > 0.50:
@@ -284,7 +283,7 @@ class RecommendationService:
         })
 
         # -------------------------------------------------------------
-        # 4. MARKET EXPANSION (FR-038)
+        # 4. MARKET EXPANSION
         # -------------------------------------------------------------
         market_score = 68.0
         if cagr < 10.0:
@@ -319,7 +318,7 @@ class RecommendationService:
         })
 
         # -------------------------------------------------------------
-        # 5. PRICING STRATEGIES (FR-038)
+        # 5. PRICING STRATEGIES
         # -------------------------------------------------------------
         pricing_score = 72.0
         if margin > 25.0:
@@ -354,7 +353,7 @@ class RecommendationService:
         })
 
         # -------------------------------------------------------------
-        # 6. CAPITAL ALLOCATION (FR-038)
+        # 6. CAPITAL ALLOCATION
         # -------------------------------------------------------------
         cap_score = 78.0
         if fcf > (rev * 0.15):
@@ -389,7 +388,7 @@ class RecommendationService:
             )
         })
 
-        # FR-039: Rank recommendations by priority score descending
+        # Rank recommendations by priority score descending
         recommendations.sort(key=lambda r: r["priority_score"], reverse=True)
         for idx, rec in enumerate(recommendations, start=1):
             rec["priority_rank"] = idx
@@ -485,11 +484,10 @@ class RecommendationService:
         context_params: Optional[Dict[str, Any]] = None
     ) -> Dict[str, Any]:
         """
-        Main entry point for FR-037 to FR-040:
-        1. Gathers structured metrics, macro indicators, and RAG evidence
-        2. Formulates 6 core recommendation domains (FR-038)
-        3. Ranks by priority (FR-039)
-        4. Provides data-grounded justifications (FR-040)
+        Main entry point for . Gathers structured metrics, macro indicators, and RAG evidence
+        2. Formulates 6 core recommendation domains
+        3. Ranks by priority
+        4. Provides data-grounded justifications
         5. Persists report in StrategicRecommendationReport table
         """
         ticker_upper = ticker.upper().strip()

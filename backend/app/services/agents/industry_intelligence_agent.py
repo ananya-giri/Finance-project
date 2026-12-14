@@ -21,7 +21,7 @@ _SECTOR_PROXY = [
 
 class IndustryIntelligenceAgent(BaseAgent):
     """
-    FR-019: Industry Intelligence Agent (Phase 4: data-driven).
+    Industry Intelligence Agent (Phase 4: data-driven).
 
     Sector growth comes from the stored sector-ETF proxy indicator (1-year
     price change, labelled a proxy — not industry revenue CAGR). Moat is a
@@ -34,7 +34,6 @@ class IndustryIntelligenceAgent(BaseAgent):
     role: str = "Industry Dynamics & Competitive Moat Specialist"
     description: str = "Evaluates sector growth proxy, competitive moat heuristic from company financials, and lifecycle phase."
     version: str = "2.0.0"
-    fr_code: str = "FR-019"
     capabilities: List[str] = [
         "Sector Growth Proxy Assessment (sector ETF 1-year change)",
         "Moat Heuristic from Margins/ROE/FCF Margin (disclosed formula)",

@@ -45,7 +45,7 @@ export const ImpactTab: React.FC<ImpactTabProps> = ({ selectedTicker }) => {
             <Zap className="w-5 h-5" />
           </div>
           <div>
-            <h2 className="text-xl font-black text-slate-800">Impact Assessment Engine (FR-024–027)</h2>
+            <h2 className="text-xl font-black text-slate-800">Impact Assessment Engine</h2>
             <p className="text-xs text-slate-500">
               Quantifies how stored external events affect {selectedTicker}: revenue, EBITDA,
               profitability, costs, cash flow and market share, with confidence per event.

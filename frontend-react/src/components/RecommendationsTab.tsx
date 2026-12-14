@@ -123,7 +123,7 @@ export const RecommendationsTab: React.FC<RecommendationsTabProps> = ({ selected
             <Lightbulb className="w-5 h-5" />
           </div>
           <div>
-            <h2 className="text-xl font-black text-slate-800">Strategic Recommendations Engine (FR-037–040)</h2>
+            <h2 className="text-xl font-black text-slate-800">Strategic Recommendations Engine</h2>
             <p className="text-xs text-slate-500">
               Ranked by Priority Score (0–1.0) across 6 Pillars with Gemini LLM justifications and impact estimates.
             </p>
@@ -141,7 +141,7 @@ export const RecommendationsTab: React.FC<RecommendationsTabProps> = ({ selected
             </>
           ) : (
             <>
-              <Sparkles className="w-4 h-4" /> Generate New Recommendations (FR-037)
+              <Sparkles className="w-4 h-4" /> Generate New Recommendations
             </>
           )}
         </button>
@@ -194,7 +194,7 @@ export const RecommendationsTab: React.FC<RecommendationsTabProps> = ({ selected
               <h3 className="text-base font-black text-slate-800 mb-2">{rec.title}</h3>
               <p className="text-xs text-slate-600 mb-4 leading-relaxed">{rec.description}</p>
 
-              {/* Justification Box (FR-040) */}
+              {/* Justification Box */}
               <div className="clay-card-inset p-3.5 mb-4 text-xs text-slate-700 bg-white/40">
                 <p className="font-bold text-indigo-700 text-[11px] mb-1">LLM Justification:</p>
                 <p className="italic text-[11px] leading-relaxed">{rec.justification}</p>

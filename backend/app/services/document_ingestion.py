@@ -18,7 +18,7 @@ from backend.app.services.document_quality import assess_document, parse_metadat
 
 logger = logging.getLogger("document_ingestion")
 
-# Valid FR-002 Document Types
+# Valid Document Types
 SUPPORTED_DOC_TYPES = {
     "INCOME_STATEMENT": "Income Statement",
     "BALANCE_SHEET": "Balance Sheet",
@@ -31,7 +31,7 @@ SUPPORTED_DOC_TYPES = {
 
 class DocumentIngestionService:
     """
-    FR-002 Document & Financial Statement Ingestion Service:
+    Document & Financial Statement Ingestion Service:
     Supports:
     - Income Statements (CSV, Excel, JSON)
     - Balance Sheets (CSV, Excel, JSON)
@@ -144,12 +144,12 @@ class DocumentIngestionService:
         )
 
         # 3. If statement is tabular financial data (Income Statement, Balance Sheet, Cash Flow),
-        # parse line items and feed to MetricsEngine (FR-003)
+        # parse line items and feed to MetricsEngine
         metrics_updated = False
         if evidence_eligible and doc_type_clean in ["INCOME_STATEMENT", "BALANCE_SHEET", "CASH_FLOW"]:
             # Store in financial_statements table
             stmt_dict = structured_data_extracted if structured_data_extracted else {"raw_notes": extracted_text[:2000]}
-            
+
             HistoricalIngestionService_save_statement = FinancialStatement(
                 company_id=company.id,
                 ticker=company.ticker,
@@ -177,7 +177,7 @@ class DocumentIngestionService:
                 )
                 metrics_updated = True
 
-        # 4. Save metadata for RAG and Document Management (FR-013 ready)
+        # 4. Save metadata for RAG and Document Management (ready)
         metadata = {
             "source": original_filename,
             "date": period_date.isoformat(),
@@ -209,7 +209,7 @@ class DocumentIngestionService:
         db.commit()
         db.refresh(unstructured_doc)
 
-        # 6. Automatic FR-010 Vector Indexing into Persistent Vector Storage.
+        # 6. Automatic Vector Indexing into Persistent Vector Storage.
         # RAGService itself refuses quarantined/sample documents.
         chunks_indexed = 0
         rag_res: Dict[str, Any] = {"status": "SKIPPED", "chunks_count": 0}

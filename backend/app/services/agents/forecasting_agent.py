@@ -8,7 +8,7 @@ logger = logging.getLogger("forecasting_agent")
 
 class ForecastingAgent(BaseAgent):
     """
-    FR-020: Forecasting Agent
+    Forecasting Agent
     Generates multi-scenario future financial projections (Bull, Base, Bear) over
     1-year, 2-year, and 3-year forward horizons.
     Synthesizes historical baselines, macroeconomic conditions, and industry expansion CAGRs.
@@ -18,7 +18,6 @@ class ForecastingAgent(BaseAgent):
     role: str = "Quantitative Projections & Scenario Modeling Specialist"
     description: str = "Synthesizes historical performance, macro rates, and industry trends to generate 3-year forward financial projections across Bull, Base, and Bear scenarios."
     version: str = "1.1.0"
-    fr_code: str = "FR-020"
     capabilities: List[str] = [
         "Multi-Scenario Projections Engine (Bull, Base, Bear)",
         "Forward Income Statement & Cash Flow Projection (Revenue, EBITDA, Net Income, FCF)",

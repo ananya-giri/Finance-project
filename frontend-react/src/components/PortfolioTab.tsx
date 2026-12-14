@@ -16,7 +16,7 @@ interface PortfolioTabProps {
 }
 
 /**
- * Phase 9: watchlist, portfolio holdings with concentration and
+ * Watchlist, portfolio holdings with concentration and
  * weighted signals, company comparison, automated report.
  * Missing signals are shown as unavailable, never filled in.
  */

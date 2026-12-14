@@ -53,7 +53,7 @@ export const MetricsTab: React.FC<MetricsTabProps> = ({ selectedTicker }) => {
             <TrendingUp className="w-5 h-5" />
           </div>
           <div>
-            <h2 className="text-xl font-black text-slate-800">Financial Metrics & Statements (FR-003)</h2>
+            <h2 className="text-xl font-black text-slate-800">Financial Metrics & Statements</h2>
             <p className="text-xs text-slate-500">
               Timestamps, Revenue, EBITDA, Net Income, Free Cash Flow, and EPS for {selectedTicker}.
             </p>
