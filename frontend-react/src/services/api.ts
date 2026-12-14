@@ -82,6 +82,8 @@ export const fetchPredictionHistory = async (ticker: string) =>
   (await api.get(`/api/predictions/${ticker}`)).data;
 
 export const fetchScenarioTypes = async () => (await api.get('/api/scenarios/types')).data;
+export const runMonteCarlo = async (payload: { ticker: string; quarters?: number; paths?: number; shock_revenue_pct?: number }) =>
+  (await api.post('/api/scenarios/monte-carlo', payload)).data;
 export const runScenario = async (payload: {
   ticker: string;
   scenario_type: string;

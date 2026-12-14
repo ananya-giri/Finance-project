@@ -45,6 +45,7 @@ from backend.app.api.schemas import (
     PredictionHistoryItem,
     ScenarioRunRequest,
     ScenarioRunResponse,
+    MonteCarloRequest,
     ScenarioHistoryItem,
     RecommendationGenerateRequest,
     RecommendationReportResponse,
@@ -889,6 +890,17 @@ def run_scenario_endpoint(req: ScenarioRunRequest, db: Session = Depends(get_db)
         raise HTTPException(status_code=400, detail=str(ve))
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Scenario analysis failed: {str(e)}")
+
+@router.post("/scenarios/monte-carlo")
+def monte_carlo_endpoint(req: MonteCarloRequest, db: Session = Depends(get_db)):
+    """Phase 5: Monte Carlo revenue/profit simulation with percentiles."""
+    from backend.app.services.monte_carlo import monte_carlo
+
+    return monte_carlo(
+        db, req.ticker, quarters=req.quarters, paths=req.paths,
+        shock_revenue_pct=req.shock_revenue_pct, seed=req.seed,
+    )
+
 
 @router.get("/scenarios/{ticker}", response_model=List[ScenarioHistoryItem])
 def list_company_scenarios(ticker: str, limit: int = Query(20, ge=1, le=100), db: Session = Depends(get_db)):

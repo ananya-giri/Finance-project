@@ -304,3 +304,31 @@ class Phase4AgentTests(unittest.TestCase):
         self.assertLess(disagree["adjusted_confidence"], agree["adjusted_confidence"])
         self.assertLess(failed["adjusted_confidence"], agree["adjusted_confidence"])
         self.assertEqual(failed["failed_agents"], ["B"])
+
+
+class Phase5MonteCarloTests(unittest.TestCase):
+    def test_monte_carlo_seeded_reproducible_and_ordered(self):
+        from backend.app.services.monte_carlo import monte_carlo
+
+        db = make_session()
+        add_company(db)
+        # Quarterly history for the simulation.
+        from datetime import date as _date
+
+        comp = db.query(Company).filter(Company.ticker == "AAPL").first()
+        for i, rev in enumerate([90e9, 95e9, 92e9, 100e9, 104e9, 101e9]):
+            db.add(StructuredMetric(
+                company_id=comp.id, ticker="AAPL", period_type="QUARTERLY",
+                fiscal_period=f"2025-Q{i + 1}", period_end_date=_date(2025, 3 + i, 28),
+                revenue=rev, operating_margin=0.30,
+            ))
+        db.commit()
+        first = monte_carlo(db, "AAPL", quarters=12, paths=2000, seed=42)
+        second = monte_carlo(db, "AAPL", quarters=12, paths=2000, seed=42)
+        self.assertTrue(first["available"])
+        self.assertEqual(first["final_revenue_percentiles"], second["final_revenue_percentiles"])
+        pct = first["final_revenue_percentiles"]
+        self.assertLess(pct["p5"], pct["p50"])
+        self.assertLess(pct["p50"], pct["p95"])
+        shocked = monte_carlo(db, "AAPL", quarters=12, paths=2000, seed=42, shock_revenue_pct=-20)
+        self.assertLess(shocked["final_revenue_percentiles"]["p50"], pct["p50"])

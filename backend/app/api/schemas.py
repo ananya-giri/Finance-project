@@ -154,6 +154,14 @@ class ScenarioRunRequest(BaseModel):
     scenario_type: str = Field(..., description="CURRENCY_FLUCTUATION, TARIFF_INCREASE, INTEREST_RATE_CHANGE, SUPPLY_CHAIN_DISRUPTION, MARKET_DOWNTURN")
     parameters: Optional[Dict[str, Any]] = Field(default_factory=dict, description="Scenario-specific shock parameters")
 
+class MonteCarloRequest(BaseModel):
+    ticker: str
+    quarters: int = 12
+    paths: int = 10000
+    shock_revenue_pct: float = 0.0
+    seed: int = 42
+
+
 class MetricShockItem(BaseModel):
     baseline: float
     delta: float
