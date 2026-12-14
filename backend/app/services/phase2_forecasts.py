@@ -207,3 +207,106 @@ def phase2_forecast(db, ticker: str, name: str) -> Dict[str, Any]:
     except Exception as exc:
         logger.exception("[Phase2] %s forecast failed for %s", name, ticker)
         return {"available": False, "reason": f"unexpected error: {exc}", "model": info}
+
+
+def explain_phase2(db, ticker: str, name: str, top_n: int = 10) -> Dict[str, Any]:
+    """Phase 7: SHAP explanation of a Phase 2 model pipeline.
+
+    Same honesty rules as the forecast: severe OOD or missing artifact
+    returns unavailable with reason. Contributions are grouped back to
+    original features; base + contributions reconstruct the model output
+    (log-odds for classifiers), and the reconstruction gap is reported.
+    """
+    from backend.app.services.ml_forecast import ood_report
+
+    ticker = (ticker or "").upper().strip()
+    info = MODEL_INFO.get(name)
+    if info is None:
+        return {"available": False, "reason": f"unknown phase2 model {name}"}
+    try:
+        built = build_phase2_feature_row(db, ticker)
+        if not built["ok"]:
+            return {"available": False, "reason": built["reason"], "model": info}
+        report = ood_report(built["features"])
+        if report["severe"]:
+            return {
+                "available": False,
+                "suppressed": True,
+                "reason": (
+                    "Explanation suppressed: live inputs are out of the training "
+                    "distribution (" + "; ".join(report["severe_reasons"]) + ")."
+                ),
+                "model": info,
+            }
+        artifact = _load(name)
+        if artifact is None:
+            return {"available": False, "reason": f"Model artifact phase2_{name}.pkl not present.", "model": info}
+
+        import numpy as np
+        import pandas as pd
+        import shap
+
+        columns = artifact["numeric"] + artifact["categorical"]
+        row = pd.DataFrame(
+            [{c: built["features"].get(c) for c in columns}], columns=columns
+        )
+        pipe = artifact["pipeline"]
+        preprocessor = pipe.steps[0][1]
+        estimator = pipe.steps[-1][1]
+        transformed = preprocessor.transform(row)
+        if hasattr(transformed, "toarray"):
+            transformed = transformed.toarray()
+        feature_names = list(preprocessor.get_feature_names_out())
+        explainer = shap.TreeExplainer(estimator)
+        shap_values = explainer.shap_values(transformed)
+        if isinstance(shap_values, list):  # classifier: positive class
+            values = np.asarray(shap_values[-1])[0]
+            base_value = float(np.atleast_1d(explainer.expected_value)[-1])
+        else:
+            values = np.asarray(shap_values)
+            if values.ndim == 3:
+                values = values[0, :, -1]
+                base_value = float(np.atleast_1d(explainer.expected_value)[-1])
+            else:
+                values = values[0]
+                base_value = float(np.atleast_1d(explainer.expected_value)[0])
+
+        grouped: Dict[str, float] = {}
+        for feature_name, value in zip(feature_names, values):
+            original = feature_name.split("__", 1)[-1]
+            for categorical in artifact["categorical"]:
+                if original.startswith(categorical):
+                    original = categorical
+                    break
+            grouped[original] = grouped.get(original, 0.0) + float(value)
+        contributions = sorted(
+            grouped.items(), key=lambda kv: abs(kv[1]), reverse=True
+        )[:top_n]
+        reconstructed = base_value + sum(grouped.values())
+        if name == "revenue_growth":
+            model_output = float(pipe.predict(row)[0])
+            output_label = "predicted revenue growth (fraction)"
+        else:
+            model_output = float(estimator.decision_function(transformed)[0]) \
+                if hasattr(estimator, "decision_function") else reconstructed
+            output_label = "log-odds of positive class"
+        return {
+            "available": True,
+            "ticker": ticker,
+            "model_name": name,
+            "model": info,
+            "based_on_quarter": built["based_on_quarter"],
+            "base_value": round(base_value, 6),
+            "model_output": round(model_output, 6),
+            "output_label": output_label,
+            "reconstruction_gap": round(abs(reconstructed - model_output), 6),
+            "top_contributions": [
+                {"feature": feature, "shap_value": round(value, 6),
+                 "input_value": built["features"].get(feature)}
+                for feature, value in contributions
+            ],
+            "note": "SHAP values explain this model's output for this input; they are not causal effects.",
+        }
+    except Exception as exc:
+        logger.exception("[Phase2] SHAP failed for %s/%s", name, ticker)
+        return {"available": False, "reason": f"unexpected error: {exc}", "model": info}

@@ -1174,3 +1174,12 @@ def explain_ml_forecast_endpoint(ticker: str, db: Session = Depends(get_db)):
     from backend.app.services.ml_forecast import explain_ml_forecast
 
     return explain_ml_forecast(db, ticker)
+
+
+@router.get("/explainability/phase2/{model}/{ticker}")
+def explain_phase2_endpoint(model: str, ticker: str, db: Session = Depends(get_db)):
+    """Phase 7: SHAP explanation of a Phase 2 model (revenue_growth,
+    profit_up, distress). Suppressed honestly when inputs are severe OOD."""
+    from backend.app.services.phase2_forecasts import explain_phase2
+
+    return explain_phase2(db, ticker, model)

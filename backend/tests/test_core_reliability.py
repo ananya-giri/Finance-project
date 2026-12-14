@@ -360,3 +360,31 @@ class Phase6HybridRagTests(unittest.TestCase):
         # Keyword-strong chunk must rise above the weakest vector match.
         order = [it["chunk"].chunk_text[:12] for it in items]
         self.assertLess(order.index("deferred rev"), order.index("cash positio"))
+
+
+class Phase7ExplainabilityTests(unittest.TestCase):
+    def test_attribution_sums_and_counterfactual_computed(self):
+        from backend.app.services.agents.base_agent import AgentContext
+        from backend.app.services.agents.explainability_agent import ExplainabilityAgent
+
+        context = AgentContext(ticker="AAPL", db=None)
+        context.set_shared("recommendation", {
+            "strategic_stance": "BUY",
+            "conviction_index": 73.8,
+            "component_scores": {
+                "financial_performance": 84.1,
+                "macroeconomic_climate": 68.0,
+                "geopolitical_safety": 51.0,
+                "industry_competitiveness": 79.0,
+                "forward_projections": 74.7,
+            },
+        })
+        result = ExplainabilityAgent().execute(context)
+        self.assertLess(result.data["faithfulness_gap_pts"], 0.15)
+        triggers = result.data["counterfactual_triggers"]
+        self.assertTrue(any(t["target_direction"] == "UPGRADE_TO_STRONG_BUY" for t in triggers))
+        upgrade = next(t for t in triggers if t["target_direction"] == "UPGRADE_TO_STRONG_BUY")
+        self.assertAlmostEqual(upgrade["conviction_change_needed"], 6.2, places=1)
+        # No invented margin/ROE defaults in causal text.
+        text = " ".join(step["reasoning"] for step in result.data["causal_chain"])
+        self.assertIn("unavailable", text)
