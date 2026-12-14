@@ -444,6 +444,9 @@ class EvidenceItem(BaseModel):
     chunk_index: int
     text: str
     similarity_score: float
+    bm25_score: Optional[float] = None
+    vector_rank: Optional[int] = None
+    bm25_rank: Optional[int] = None
     metadata: Dict[str, Any]
 
 class RAGSearchResponse(BaseModel):

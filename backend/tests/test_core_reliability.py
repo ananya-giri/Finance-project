@@ -332,3 +332,31 @@ class Phase5MonteCarloTests(unittest.TestCase):
         self.assertLess(pct["p50"], pct["p95"])
         shocked = monte_carlo(db, "AAPL", quarters=12, paths=2000, seed=42, shock_revenue_pct=-20)
         self.assertLess(shocked["final_revenue_percentiles"]["p50"], pct["p50"])
+
+
+class Phase6HybridRagTests(unittest.TestCase):
+    def test_bm25_and_rrf_rank_keyword_match_first(self):
+        from types import SimpleNamespace
+
+        from backend.app.services.rag_service import _apply_hybrid_ranking, _bm25_scores
+
+        def item(text, sim):
+            return {
+                "chunk": SimpleNamespace(chunk_text=text),
+                "meta": {"verification_status": "VERIFIED"},
+                "similarity": sim,
+                "rank_score": sim,
+            }
+
+        items = [
+            item("general business overview and outlook", 0.80),
+            item("deferred revenue deferred revenue obligations", 0.60),
+            item("cash position and liquidity", 0.70),
+        ]
+        scores = _bm25_scores(items, ["deferred", "revenue"])
+        self.assertEqual(max(range(3), key=lambda i: scores[i]), 1)
+        _apply_hybrid_ranking(items, ["deferred", "revenue"])
+        self.assertIn("bm25_rank", items[0])
+        # Keyword-strong chunk must rise above the weakest vector match.
+        order = [it["chunk"].chunk_text[:12] for it in items]
+        self.assertLess(order.index("deferred rev"), order.index("cash positio"))

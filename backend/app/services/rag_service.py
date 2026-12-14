@@ -40,6 +40,85 @@ def get_embedding_model():
             )
     return _embedding_model_instance
 
+
+
+def _bm25_scores(items, query_keywords):
+    """BM25 over candidate chunk texts (k1=1.5, b=0.75)."""
+    import math
+    from collections import Counter
+
+    if not query_keywords:
+        return [0.0] * len(items)
+    docs_tokens = [
+        re.findall(r"[a-zA-Z0-9]+", item["chunk"].chunk_text.lower())
+        for item in items
+    ]
+    doc_freq = Counter()
+    for tokens in docs_tokens:
+        for token in set(tokens):
+            doc_freq[token] += 1
+    n_docs = len(items)
+    avg_len = sum(len(t) for t in docs_tokens) / max(1, n_docs)
+    scores = []
+    for tokens in docs_tokens:
+        counts = Counter(tokens)
+        score = 0.0
+        for keyword in query_keywords:
+            freq = counts.get(keyword, 0)
+            if not freq:
+                continue
+            idf = math.log(1 + (n_docs - doc_freq[keyword] + 0.5) / (doc_freq[keyword] + 0.5))
+            denom = freq + 1.5 * (0.25 + 0.75 * len(tokens) / max(1.0, avg_len))
+            score += idf * (freq * 2.5) / denom
+        scores.append(score)
+    return scores
+
+
+def _apply_hybrid_ranking(items, query_keywords):
+    """Phase 6: reciprocal-rank fusion of vector and BM25 rankings,
+    plus a small verified-source boost. Sets rank_score in place."""
+    bm25 = _bm25_scores(items, query_keywords)
+    for item, score in zip(items, bm25):
+        item["bm25_score"] = round(score, 4)
+    vector_order = sorted(range(len(items)), key=lambda i: items[i]["similarity"], reverse=True)
+    bm25_order = sorted(range(len(items)), key=lambda i: bm25[i], reverse=True)
+    vector_rank = {idx: rank + 1 for rank, idx in enumerate(vector_order)}
+    bm25_rank = {idx: rank + 1 for rank, idx in enumerate(bm25_order)}
+    for idx, item in enumerate(items):
+        rrf = 1.0 / (60 + vector_rank[idx]) + 1.0 / (60 + bm25_rank[idx])
+        verified = item["meta"].get("verification_status") == "VERIFIED"
+        item["rank_score"] = rrf * (1.05 if verified else 1.0)
+        item["vector_rank"] = vector_rank[idx]
+        item["bm25_rank"] = bm25_rank[idx]
+    items.sort(key=lambda x: x["rank_score"], reverse=True)
+
+
+def _mmr_select(items, top_k, lambda_relevance=0.85):
+    """Maximal marginal relevance selection over fused rank scores."""
+    if len(items) <= top_k:
+        return items
+    max_score = max(item["rank_score"] for item in items) or 1.0
+    selected, remaining = [], list(items)
+    while remaining and len(selected) < top_k * 3:
+        best, best_value = None, -1e9
+        for item in remaining:
+            relevance = item["rank_score"] / max_score
+            redundancy = 0.0
+            for chosen in selected:
+                redundancy = max(
+                    redundancy,
+                    RAGService._jaccard_text_similarity(
+                        item["chunk"].chunk_text, chosen["chunk"].chunk_text
+                    ),
+                )
+            value = lambda_relevance * relevance - (1 - lambda_relevance) * redundancy
+            if value > best_value:
+                best, best_value = item, value
+        selected.append(best)
+        remaining.remove(best)
+    return selected
+
+
 class RAGService:
     """
     Function 2.3 — Knowledge Management and RAG
@@ -409,7 +488,8 @@ class RAGService:
         min_confidence: Optional[float] = None,
         min_similarity: float = 0.35,
         top_k: int = 5,
-        include_sample: bool = False
+        include_sample: bool = False,
+        hybrid: bool = True
     ) -> Dict[str, Any]:
         """
         FR-011, FR-012, FR-013: Semantic Retrieval with Multi-Attribute Metadata Filtering
@@ -537,18 +617,23 @@ class RAGService:
                     "doc": doc,
                     "meta": meta,
                     "similarity": round(sim, 4),
-                    "rank_score": rank_score
+                    "rank_score": rank_score,
+                    "matched_keywords": matched_keywords,
                 })
 
-        # Sort strictly by hybrid rank score descending
-        scored_items.sort(key=lambda x: x["rank_score"], reverse=True)
+        if hybrid and scored_items:
+            _apply_hybrid_ranking(scored_items, content_keywords)
+        else:
+            scored_items.sort(key=lambda x: x["rank_score"], reverse=True)
 
-        # 3. Near-Duplicate Suppression:
-        # Preserve genuinely distinct evidence while suppressing redundant identical or overlapping passages
+        # 3. Selection: MMR diversity (hybrid) with near-duplicate suppression.
         distinct_evidence = []
         seen_passages = []
+        selected_items = (
+            _mmr_select(scored_items, top_k) if hybrid else scored_items
+        )
 
-        for item in scored_items:
+        for item in selected_items:
             chunk = item["chunk"]
             text = chunk.chunk_text
 
@@ -573,6 +658,9 @@ class RAGService:
                     "chunk_index": chunk.chunk_index,
                     "text": text,
                     "similarity_score": item["similarity"],
+                    "bm25_score": item.get("bm25_score"),
+                    "vector_rank": item.get("vector_rank"),
+                    "bm25_rank": item.get("bm25_rank"),
                     "metadata": {
                         "source": item["meta"].get("source", item["doc"].file_name),
                         "date": item["meta"].get("date", "N/A"),
