@@ -278,3 +278,29 @@ class Phase3SentimentTests(unittest.TestCase):
         result = ticker_sentiment(db, "AAPL")
         self.assertFalse(result["available"])
         self.assertEqual(result["events"], 0)
+
+
+class Phase4AgentTests(unittest.TestCase):
+    def test_evidence_confidence_scales_with_coverage(self):
+        from backend.app.services.agents.base_agent import evidence_confidence
+
+        self.assertLess(evidence_confidence(1, 5), evidence_confidence(5, 5))
+        self.assertLess(evidence_confidence(5, 5, quality=0.5), evidence_confidence(5, 5))
+
+    def test_consensus_penalises_disagreement_and_failure(self):
+        from backend.app.services.agents.base_agent import AgentResult
+        from backend.app.services.agents.orchestrator_agent import _consensus
+
+        def result(agent_id, score, status="COMPLETED"):
+            return AgentResult(
+                agent_id=agent_id, agent_name=agent_id, status=status,
+                confidence_score=0.9,
+                data={"scorecard": {"composite_financial_score": score}},
+            )
+
+        agree = _consensus([result("A", 80), result("B", 82)], 0.8)
+        disagree = _consensus([result("A", 95), result("B", 5)], 0.8)
+        failed = _consensus([result("A", 80), result("B", 82, "FAILED")], 0.8)
+        self.assertLess(disagree["adjusted_confidence"], agree["adjusted_confidence"])
+        self.assertLess(failed["adjusted_confidence"], agree["adjusted_confidence"])
+        self.assertEqual(failed["failed_agents"], ["B"])

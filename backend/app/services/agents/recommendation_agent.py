@@ -1,6 +1,6 @@
 import logging
 from typing import Dict, Any, List, Optional
-from backend.app.services.agents.base_agent import BaseAgent, AgentContext, AgentResult
+from backend.app.services.agents.base_agent import BaseAgent, AgentContext, AgentResult, evidence_confidence
 from backend.app.models.company import Company
 from backend.app.services.rag_service import RAGService
 
@@ -43,7 +43,7 @@ class RecommendationAgent(BaseAgent):
         geo_risk_idx = geo_data.get("geopolitical_risk_index", 35.0)
         # Invert geo risk so higher = safer
         geo_safety_score = max(0.0, 100.0 - geo_risk_idx)
-        ind_score = ind_data.get("industry_health_score", 75.0)
+        ind_score = ind_data.get("industry_health_score") or 50.0  # neutral when no industry evidence
         
         # Forecast score based on base CAGR
         base_cagr = fc_data.get("scenarios", {}).get("base_case", {}).get("assumed_growth_cagr_pct", 8.0)
@@ -173,7 +173,17 @@ class RecommendationAgent(BaseAgent):
             agent_id=self.agent_id,
             agent_name=self.name,
             status="COMPLETED",
-            confidence_score=0.92,
+            confidence_score=evidence_confidence(
+                sum(1 for k in ("financial_analysis", "economic_intelligence",
+                                "geopolitical_risk", "industry_intelligence", "forecasting")
+                    if context.get_shared(k)),
+                5,
+                quality=1.0 if rag_citation else 0.85,
+            ),
+            confidence_basis=(
+                "upstream agent inputs present; "
+                + ("grounded document citation found" if rag_citation else "no grounded citation")
+            ),
             summary=summary_text,
             data=data_payload,
             key_insights=insights

@@ -46,7 +46,8 @@ class AgentResult:
         summary: str = "",
         data: Optional[Dict[str, Any]] = None,
         key_insights: Optional[List[str]] = None,
-        error: Optional[str] = None
+        error: Optional[str] = None,
+        confidence_basis: Optional[str] = None
     ):
         self.agent_id = agent_id
         self.agent_name = agent_name
@@ -57,6 +58,7 @@ class AgentResult:
         self.data = data or {}
         self.key_insights = key_insights or []
         self.error = error
+        self.confidence_basis = confidence_basis
 
     def to_dict(self) -> Dict[str, Any]:
         return {
@@ -68,8 +70,27 @@ class AgentResult:
             "summary": self.summary,
             "data": self.data,
             "key_insights": self.key_insights,
-            "error": self.error
+            "error": self.error,
+            "confidence_basis": self.confidence_basis
         }
+
+
+
+def evidence_confidence(
+    present: float,
+    expected: float,
+    quality: float = 1.0,
+    floor: float = 0.30,
+    ceiling: float = 0.95,
+) -> float:
+    """Phase 4: confidence from evidence coverage x quality, not a constant.
+
+    present/expected = fraction of expected inputs actually available;
+    quality in [0,1] discounts stale/sample/unverified inputs.
+    """
+    coverage = 0.0 if expected <= 0 else max(0.0, min(1.0, present / expected))
+    quality = max(0.0, min(1.0, quality))
+    return round(floor + (ceiling - floor) * coverage * quality, 4)
 
 
 class BaseAgent(ABC):

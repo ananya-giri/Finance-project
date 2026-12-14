@@ -638,6 +638,8 @@ def run_orchestration(req: OrchestrationRunRequest, db: Session = Depends(get_db
         timestamp=dossier.get("timestamp", ""),
         executive_summary=dossier.get("executive_summary", ""),
         agent_findings=dossier.get("agent_findings", {}),
+        consensus=dossier.get("consensus"),
+        phase1_parallel_ms=dossier.get("phase1_parallel_ms"),
         inter_agent_messages=dossier.get("inter_agent_messages", []),
         orchestrator_metadata=dossier.get("orchestrator_metadata", {})
     )

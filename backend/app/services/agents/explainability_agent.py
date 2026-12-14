@@ -1,6 +1,6 @@
 import logging
 from typing import Dict, Any, List, Optional
-from backend.app.services.agents.base_agent import BaseAgent, AgentContext, AgentResult
+from backend.app.services.agents.base_agent import BaseAgent, AgentContext, AgentResult, evidence_confidence
 
 logger = logging.getLogger("explainability_agent")
 
@@ -42,7 +42,7 @@ class ExplainabilityAgent(BaseAgent):
         fin_score = fin_data.get("scorecard", {}).get("composite_financial_score", 70.0)
         macro_score = econ_data.get("macro_health_score", 65.0)
         geo_risk = geo_data.get("geopolitical_risk_index", 35.0)
-        ind_score = ind_data.get("industry_health_score", 75.0)
+        ind_score = ind_data.get("industry_health_score") or 50.0  # neutral when no industry evidence
         base_cagr = fc_data.get("scenarios", {}).get("base_case", {}).get("assumed_growth_cagr_pct", 8.0)
 
         factor_attribution = [
@@ -58,7 +58,7 @@ class ExplainabilityAgent(BaseAgent):
                 "weight_pct": 20.0,
                 "score": ind_score,
                 "directional_influence": "POSITIVE" if ind_score >= 65 else "NEUTRAL",
-                "impact_summary": f"Secular sector growth ({ind_data.get('estimated_industry_cagr_pct', 10):.1f}% CAGR) and wide moat add +{(ind_score * 0.20):.1f} pts."
+                "impact_summary": f"Sector growth proxy ({ind_data.get('sector_growth_proxy_pct', 'unavailable')}% ETF 1-year change) and moat heuristic add +{(ind_score * 0.20):.1f} pts."
             },
             {
                 "factor_name": "Future Financial Projections (FR-020)",
@@ -150,9 +150,9 @@ class ExplainabilityAgent(BaseAgent):
 
         # 4. Evidence Provenance Audit
         evidentiary_sources = [
-            {"source_type": "Structured Financial Statements", "count": fin_data.get("periods_analyzed", 5), "verified": True},
-            {"source_type": "Live Macroeconomic Indicators", "count": econ_data.get("total_indicators_monitored", 10), "verified": True},
-            {"source_type": "Geopolitical & Trade Intelligence Bulletins", "count": geo_data.get("total_geopolitical_events", 8), "verified": True},
+            {"source_type": "Structured Financial Statements", "count": fin_data.get("periods_analyzed"), "verified": bool(fin_data)},
+            {"source_type": "Live Macroeconomic Indicators", "count": econ_data.get("total_indicators_monitored"), "verified": bool(econ_data)},
+            {"source_type": "Geopolitical & Trade Intelligence Bulletins", "count": geo_data.get("total_geopolitical_events"), "verified": bool(geo_data)},
             {"source_type": "Multi-Scenario Projection Models", "count": 3, "verified": True}
         ]
 
@@ -186,7 +186,14 @@ class ExplainabilityAgent(BaseAgent):
             agent_id=self.agent_id,
             agent_name=self.name,
             status="COMPLETED",
-            confidence_score=0.96,
+            confidence_score=evidence_confidence(
+                sum(1 for k in ("financial_analysis", "economic_intelligence",
+                                "geopolitical_risk", "industry_intelligence",
+                                "forecasting", "recommendation")
+                    if context.get_shared(k)),
+                6,
+            ),
+            confidence_basis="upstream agent outputs available for attribution",
             summary=summary_text,
             data=data_payload,
             key_insights=insights

@@ -1,7 +1,7 @@
 import json
 import logging
 from typing import Dict, Any, List, Optional
-from backend.app.services.agents.base_agent import BaseAgent, AgentContext, AgentResult
+from backend.app.services.agents.base_agent import BaseAgent, AgentContext, AgentResult, evidence_confidence
 from backend.app.models.market_intelligence import MarketIntelligenceEvent
 from backend.app.models.company import Company
 
@@ -35,8 +35,13 @@ class GeopoliticalRiskAgent(BaseAgent):
         company_sector = (company.sector or "Technology").lower()
         company_name = company.name if company else ticker
 
-        # Query all active market intelligence events
-        events = db.query(MarketIntelligenceEvent).order_by(MarketIntelligenceEvent.event_date.desc()).all()
+        # Real events only: sample seed events never drive the risk index.
+        events = (
+            db.query(MarketIntelligenceEvent)
+            .filter(MarketIntelligenceEvent.source != "SAMPLE_SEED")
+            .order_by(MarketIntelligenceEvent.event_date.desc())
+            .all()
+        )
 
         # Filter events with geopolitical / political / regulatory / trade relevance
         geopolitical_types = {
@@ -71,7 +76,7 @@ class GeopoliticalRiskAgent(BaseAgent):
         high_count = sum(1 for e in relevant_events if e.severity.upper() == "HIGH")
         direct_penalty = len(direct_matches) * 15.0
 
-        gri = min(95.0, max(10.0, base_gri + (critical_count * 12.0) + (high_count * 6.0) + direct_penalty))
+        gri = min(100.0, max(10.0, base_gri + (critical_count * 12.0) + (high_count * 6.0) + direct_penalty))
         gri = round(gri, 1)
 
         # Geopolitical Posture & Resilience
@@ -153,7 +158,15 @@ class GeopoliticalRiskAgent(BaseAgent):
             agent_id=self.agent_id,
             agent_name=self.name,
             status="COMPLETED",
-            confidence_score=0.88,
+            confidence_score=evidence_confidence(
+                sum(1 for e in relevant_events if e.source != "SAMPLE_SEED"),
+                max(1, len(relevant_events)),
+                quality=0.6 if not relevant_events else 1.0,
+            ),
+            confidence_basis=(
+                f"{sum(1 for e in relevant_events if e.source != 'SAMPLE_SEED')} real of "
+                f"{len(relevant_events)} relevant events (sample excluded from evidence)"
+            ),
             summary=summary_text,
             data=data_payload,
             key_insights=insights
