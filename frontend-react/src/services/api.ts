@@ -134,3 +134,7 @@ export const fetchCrewAiStatus = async () => (await api.get('/api/crewai/status'
 
 export const fetchTraceability = async (ticker: string) =>
   (await api.get(`/api/explainability/traceability/${ticker}`)).data;
+export const fetchSentiment = async (ticker: string) =>
+  (await api.get(`/api/market-intelligence/sentiment/${ticker}`)).data;
+export const explainPhase2 = async (model: string, ticker: string) =>
+  (await api.get(`/api/explainability/phase2/${model}/${ticker}`)).data;

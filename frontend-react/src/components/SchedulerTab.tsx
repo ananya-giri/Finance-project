@@ -50,10 +50,10 @@ export const SchedulerTab: React.FC<SchedulerTabProps> = ({ selectedTicker }) =>
     setMsg(null);
     try {
       await simulateNewReport(selectedTicker, 'QUARTERLY_REPORT_10Q');
-      setMsg(`Simulated new 10-Q filing ingestion for ${selectedTicker}. Auto-retraining queued.`);
+      setMsg(`Dry-run simulation for ${selectedTicker}: nothing was ingested or retrained.`);
       loadData();
     } catch {
-      setMsg(`New 10-Q report simulated for ${selectedTicker}.`);
+      setMsg(`Simulation request failed for ${selectedTicker}; nothing was ingested.`);
     } finally {
       setSimulating(false);
     }

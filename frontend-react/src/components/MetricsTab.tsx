@@ -32,13 +32,8 @@ export const MetricsTab: React.FC<MetricsTabProps> = ({ selectedTicker }) => {
       setMetrics(Array.isArray(mRes) ? mRes : mRes?.metrics || []);
       setSummary(sRes);
     } catch {
-      // fallback sample data if backend endpoint is fresh
-      setMetrics([
-        { period_end: 'Q1 2024', revenue: 90.7, ebitda: 29.5, net_income: 23.6, free_cash_flow: 20.1 },
-        { period_end: 'Q2 2024', revenue: 85.8, ebitda: 28.1, net_income: 21.4, free_cash_flow: 18.5 },
-        { period_end: 'Q3 2024', revenue: 94.9, ebitda: 31.2, net_income: 24.8, free_cash_flow: 22.3 },
-        { period_end: 'Q4 2024', revenue: 119.5, ebitda: 40.1, net_income: 33.9, free_cash_flow: 31.0 },
-      ]);
+      setMetrics([]);
+      setSummary(null);
     } finally {
       setLoading(false);
     }
@@ -48,12 +43,7 @@ export const MetricsTab: React.FC<MetricsTabProps> = ({ selectedTicker }) => {
     loadData();
   }, [selectedTicker, periodType]);
 
-  const chartData = metrics.length > 0 ? metrics : [
-    { period_end: 'Q1', revenue: 90.7, ebitda: 29.5, net_income: 23.6 },
-    { period_end: 'Q2', revenue: 85.8, ebitda: 28.1, net_income: 21.4 },
-    { period_end: 'Q3', revenue: 94.9, ebitda: 31.2, net_income: 24.8 },
-    { period_end: 'Q4', revenue: 119.5, ebitda: 40.1, net_income: 33.9 },
-  ];
+  const chartData = metrics;
 
   return (
     <div className="space-y-8 p-8 max-w-6xl mx-auto">
@@ -108,9 +98,9 @@ export const MetricsTab: React.FC<MetricsTabProps> = ({ selectedTicker }) => {
             <DollarSign className="w-4 h-4 text-indigo-500" />
           </div>
           <h3 className="text-2xl font-black text-slate-800 mt-1">
-            ${summary?.latest_revenue ? (summary.latest_revenue / 1e9).toFixed(2) + 'B' : '$119.5B'}
+            ${summary?.latest_revenue ? (summary.latest_revenue / 1e9).toFixed(2) + 'B' : 'unavailable'}
           </h3>
-          <p className="text-[11px] font-semibold text-emerald-600 mt-1">+8.2% vs previous period</p>
+          <p className="text-[11px] font-semibold text-emerald-600 mt-1">latest stored period</p>
         </div>
 
         <div className="clay-card p-5">
@@ -119,9 +109,9 @@ export const MetricsTab: React.FC<MetricsTabProps> = ({ selectedTicker }) => {
             <BarChart2 className="w-4 h-4 text-cyan-500" />
           </div>
           <h3 className="text-2xl font-black text-slate-800 mt-1">
-            ${summary?.latest_ebitda ? (summary.latest_ebitda / 1e9).toFixed(2) + 'B' : '$40.1B'}
+            ${summary?.latest_ebitda ? (summary.latest_ebitda / 1e9).toFixed(2) + 'B' : 'unavailable'}
           </h3>
-          <p className="text-[11px] font-semibold text-emerald-600 mt-1">33.5% Operating Margin</p>
+          <p className="text-[11px] font-semibold text-emerald-600 mt-1">latest stored period</p>
         </div>
 
         <div className="clay-card p-5">
@@ -130,9 +120,9 @@ export const MetricsTab: React.FC<MetricsTabProps> = ({ selectedTicker }) => {
             <PieChart className="w-4 h-4 text-purple-500" />
           </div>
           <h3 className="text-2xl font-black text-slate-800 mt-1">
-            ${summary?.latest_net_income ? (summary.latest_net_income / 1e9).toFixed(2) + 'B' : '$33.9B'}
+            ${summary?.latest_net_income ? (summary.latest_net_income / 1e9).toFixed(2) + 'B' : 'unavailable'}
           </h3>
-          <p className="text-[11px] font-semibold text-indigo-600 mt-1">28.4% Net Margin</p>
+          <p className="text-[11px] font-semibold text-indigo-600 mt-1">latest stored period</p>
         </div>
 
         <div className="clay-card p-5">
@@ -141,9 +131,9 @@ export const MetricsTab: React.FC<MetricsTabProps> = ({ selectedTicker }) => {
             <Activity className="w-4 h-4 text-emerald-500" />
           </div>
           <h3 className="text-2xl font-black text-slate-800 mt-1">
-            ${summary?.latest_fcf ? (summary.latest_fcf / 1e9).toFixed(2) + 'B' : '$31.0B'}
+            ${summary?.latest_fcf ? (summary.latest_fcf / 1e9).toFixed(2) + 'B' : 'unavailable'}
           </h3>
-          <p className="text-[11px] font-semibold text-emerald-600 mt-1">Strong Liquidity Buffer</p>
+          <p className="text-[11px] font-semibold text-emerald-600 mt-1">latest stored period</p>
         </div>
       </div>
 
