@@ -34,7 +34,8 @@ def init_db():
         scenario,
         recommendations,
         explainability,
-        impact_assessment
+        impact_assessment,
+        portfolio
     )
     Base.metadata.create_all(bind=engine)
     _migrate_sqlite_columns()

@@ -1183,3 +1183,75 @@ def explain_phase2_endpoint(model: str, ticker: str, db: Session = Depends(get_d
     from backend.app.services.phase2_forecasts import explain_phase2
 
     return explain_phase2(db, ticker, model)
+
+
+# ============================================================================
+# Phase 9: Watchlist, Portfolio, Comparison, Automated Reports
+# ============================================================================
+
+class WatchlistRequest(_BaseModel):
+    ticker: str
+    note: Optional[str] = None
+
+
+class HoldingRequest(_BaseModel):
+    ticker: str
+    weight_pct: float
+
+
+@router.get("/watchlist")
+def watchlist_endpoint(db: Session = Depends(get_db)):
+    from backend.app.services.portfolio_service import watchlist_list
+
+    return {"items": watchlist_list(db)}
+
+
+@router.post("/watchlist")
+def watchlist_add_endpoint(req: WatchlistRequest, db: Session = Depends(get_db)):
+    from backend.app.services.portfolio_service import watchlist_add
+
+    return watchlist_add(db, req.ticker, req.note)
+
+
+@router.delete("/watchlist/{ticker}")
+def watchlist_remove_endpoint(ticker: str, db: Session = Depends(get_db)):
+    from backend.app.services.portfolio_service import watchlist_remove
+
+    return watchlist_remove(db, ticker)
+
+
+@router.get("/portfolio")
+def portfolio_endpoint(db: Session = Depends(get_db)):
+    from backend.app.services.portfolio_service import portfolio_summary
+
+    return portfolio_summary(db)
+
+
+@router.post("/portfolio/holdings")
+def holding_upsert_endpoint(req: HoldingRequest, db: Session = Depends(get_db)):
+    from backend.app.services.portfolio_service import holding_upsert
+
+    return holding_upsert(db, req.ticker, req.weight_pct)
+
+
+@router.delete("/portfolio/holdings/{ticker}")
+def holding_remove_endpoint(ticker: str, db: Session = Depends(get_db)):
+    from backend.app.services.portfolio_service import holding_remove
+
+    return holding_remove(db, ticker)
+
+
+@router.get("/compare")
+def compare_endpoint(tickers: str, db: Session = Depends(get_db)):
+    """Compare up to 6 tickers, comma-separated."""
+    from backend.app.services.portfolio_service import compare_companies
+
+    return compare_companies(db, [t for t in tickers.split(",") if t.strip()])
+
+
+@router.get("/reports/{ticker}")
+def report_endpoint(ticker: str, db: Session = Depends(get_db)):
+    """Automated markdown report aggregating verified signals."""
+    from backend.app.services.portfolio_service import generate_report
+
+    return generate_report(db, ticker)

@@ -388,3 +388,33 @@ class Phase7ExplainabilityTests(unittest.TestCase):
         # No invented margin/ROE defaults in causal text.
         text = " ".join(step["reasoning"] for step in result.data["causal_chain"])
         self.assertIn("unavailable", text)
+
+
+class Phase9PortfolioTests(unittest.TestCase):
+    def test_watchlist_portfolio_and_comparison(self):
+        from backend.app.models.portfolio import PortfolioHolding, WatchlistItem
+        from backend.app.services.portfolio_service import (
+            compare_companies,
+            holding_upsert,
+            portfolio_summary,
+            watchlist_add,
+            watchlist_list,
+            watchlist_remove,
+        )
+
+        db = make_session()
+        # Register portfolio tables in the in-memory DB.
+        WatchlistItem.__table__.create(db.get_bind(), checkfirst=True)
+        PortfolioHolding.__table__.create(db.get_bind(), checkfirst=True)
+        add_company(db)
+        self.assertTrue(watchlist_add(db, "aapl")["available"])
+        self.assertTrue(watchlist_add(db, "AAPL").get("already_present"))
+        self.assertEqual(len(watchlist_list(db)), 1)
+        self.assertTrue(holding_upsert(db, "AAPL", 60)["available"])
+        self.assertTrue(holding_upsert(db, "TSLA", 40)["available"])
+        summary = portfolio_summary(db)
+        self.assertTrue(summary["weights_sum_to_100"])
+        self.assertAlmostEqual(summary["concentration_hhi"], 0.52, places=2)
+        comparison = compare_companies(db, ["AAPL", "ZZZZ"])
+        self.assertEqual(comparison["companies"][1]["name"], None)
+        self.assertTrue(watchlist_remove(db, "AAPL")["available"])

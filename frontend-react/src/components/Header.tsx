@@ -32,6 +32,7 @@ export const Header: React.FC<HeaderProps> = ({
     explainability: { title: 'Explainable AI & SHAP (FR-041–044)', subtitle: 'SHAP feature attribution, key driver ranking, and source document traceability' },
     impact: { title: 'Impact Assessment (FR-024–027)', subtitle: 'Quantified external-event impact on revenue, EBITDA, costs, cash flow and market share' },
     chat: { title: 'Multilingual Chat (FR-045–047)', subtitle: 'Ask in your language; grounded answers in the same language, with voice' },
+    portfolio: { title: 'Portfolio, Watchlist & Reports', subtitle: 'Weighted signals, concentration, comparison and automated reports' },
   };
 
   const current = titles[currentTab] || { title: 'FinIntel', subtitle: 'Financial Intelligence' };

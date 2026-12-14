@@ -12,7 +12,8 @@ export type TabId =
   | 'recommendations'
   | 'explainability'
   | 'impact'
-  | 'chat';
+  | 'chat'
+  | 'portfolio';
 
 export interface Company {
   id: number;

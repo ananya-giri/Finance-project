@@ -138,3 +138,17 @@ export const fetchSentiment = async (ticker: string) =>
   (await api.get(`/api/market-intelligence/sentiment/${ticker}`)).data;
 export const explainPhase2 = async (model: string, ticker: string) =>
   (await api.get(`/api/explainability/phase2/${model}/${ticker}`)).data;
+export const fetchWatchlist = async () => (await api.get('/api/watchlist')).data;
+export const addWatchlist = async (ticker: string, note?: string) =>
+  (await api.post('/api/watchlist', { ticker, note })).data;
+export const removeWatchlist = async (ticker: string) =>
+  (await api.delete(`/api/watchlist/${ticker}`)).data;
+export const fetchPortfolio = async () => (await api.get('/api/portfolio')).data;
+export const addHolding = async (ticker: string, weight_pct: number) =>
+  (await api.post('/api/portfolio/holdings', { ticker, weight_pct })).data;
+export const removeHolding = async (ticker: string) =>
+  (await api.delete(`/api/portfolio/holdings/${ticker}`)).data;
+export const compareCompanies = async (tickers: string) =>
+  (await api.get(`/api/compare?tickers=${encodeURIComponent(tickers)}`)).data;
+export const fetchReport = async (ticker: string) =>
+  (await api.get(`/api/reports/${ticker}`)).data;
