@@ -81,10 +81,12 @@ def health_check():
             "FR-010", "FR-011", "FR-012", "FR-013", "FR-014",
             "FR-015", "FR-016", "FR-017", "FR-018", "FR-019",
             "FR-020", "FR-021", "FR-022", "FR-023",
+            "FR-024", "FR-025", "FR-026", "FR-027",
             "FR-028", "FR-029", "FR-030", "FR-031", "FR-032", "FR-033",
             "FR-034", "FR-035", "FR-036",
             "FR-037", "FR-038", "FR-039", "FR-040",
-            "FR-041", "FR-042", "FR-043", "FR-044"
+            "FR-041", "FR-042", "FR-043", "FR-044",
+            "FR-045", "FR-046", "FR-047"
         ]
     }
 
@@ -677,6 +679,13 @@ def get_orchestration_run_detail(run_id: str, db: Session = Depends(get_db)):
         ]
     }
 
+@router.get("/crewai/status")
+def crewai_status_endpoint():
+    """CrewAI/Gemini readiness: dependencies + API key, without making calls."""
+    from backend.app.services.crewai_orchestrator import crewai_status
+    return crewai_status()
+
+
 @router.post("/crewai/run")
 def run_crewai_analysis(req: OrchestrationRunRequest, db: Session = Depends(get_db)):
     """
@@ -692,8 +701,11 @@ def run_crewai_analysis(req: OrchestrationRunRequest, db: Session = Depends(get_
 
     Requires GOOGLE_API_KEY to be set in backend/.env
     """
-    from backend.app.services.crewai_orchestrator import FinancialCrewOrchestrator
-    orchestrator = FinancialCrewOrchestrator()
+    from backend.app.services.crewai_orchestrator import CrewAIUnavailable, FinancialCrewOrchestrator
+    try:
+        orchestrator = FinancialCrewOrchestrator()
+    except CrewAIUnavailable as e:
+        raise HTTPException(status_code=503, detail=str(e))
     result = orchestrator.run_analysis(ticker=req.ticker, db=db)
     # Attach the deterministic system-of-record result so the two answers
     # sit side by side with clear labels instead of silently disagreeing.
@@ -1004,3 +1016,114 @@ def list_explainability_history(ticker: str, limit: int = Query(20, ge=1, le=100
 
 
 
+
+
+# ============================================================================
+# FR-024 to FR-027: Impact Assessment Engine
+# ============================================================================
+
+from pydantic import BaseModel as _BaseModel
+
+
+class ImpactAssessmentRequest(_BaseModel):
+    ticker: str
+    include_sample: bool = False
+    max_events: int = 50
+
+
+@router.post("/impact-assessment/run")
+def run_impact_assessment(req: ImpactAssessmentRequest, db: Session = Depends(get_db)):
+    """
+    FR-024–FR-027: Assess stored external events against one company and
+    quantify impact on revenue, EBITDA, profitability, costs, cash flow
+    and market share, with confidence and stated assumptions.
+    """
+    from backend.app.services.impact_assessment import ImpactAssessmentService
+
+    result = ImpactAssessmentService.assess_company(
+        db, req.ticker, include_sample=req.include_sample, max_events=req.max_events
+    )
+    if result.get("status") == "NOT_FOUND":
+        raise HTTPException(status_code=404, detail=result.get("message", "ticker not found"))
+    return result
+
+
+@router.get("/impact-assessment/history")
+def impact_assessment_history(
+    ticker: Optional[str] = None,
+    limit: int = Query(20, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    from backend.app.services.impact_assessment import ImpactAssessmentService
+
+    return ImpactAssessmentService.history(db, ticker=ticker, limit=limit)
+
+
+# ============================================================================
+# FR-045 to FR-047: Multilingual Chat
+# ============================================================================
+
+class ChatRequest(_BaseModel):
+    message: str
+    ticker: Optional[str] = None
+    language: Optional[str] = None
+
+
+@router.get("/chat/languages")
+def chat_languages():
+    """FR-046: languages the chat can detect and answer in."""
+    from backend.app.services.chat_service import ChatService
+
+    return ChatService.supported_languages()
+
+
+@router.post("/chat")
+def chat_ask(req: ChatRequest, db: Session = Depends(get_db)):
+    """
+    FR-045–FR-047: Ask a financial question in your own language and get a
+    grounded answer in the same language.
+    """
+    from backend.app.services.chat_service import ChatService
+
+    if not req.message.strip():
+        raise HTTPException(status_code=400, detail="message must not be empty")
+    return ChatService.ask(db, req.message, ticker=req.ticker, language=req.language)
+
+
+# ============================================================================
+# Core Reliability: production-data repair + production-model SHAP
+# ============================================================================
+
+class RepairRequest(_BaseModel):
+    apply: bool = False
+    index: bool = False
+    sec_tickers: List[str] = []
+
+
+@router.post("/rag/repair")
+def rag_repair(req: RepairRequest, db: Session = Depends(get_db)):
+    """
+    Quarantine mislabelled/duplicate/sample documents, label seeded demo
+    events, optionally index eligible documents and ingest SEC filings.
+    Dry-run by default (apply=false).
+    """
+    from backend.app.services.repair_service import run_repair
+
+    return run_repair(
+        db,
+        apply=req.apply,
+        index=req.index,
+        sec_tickers=[t.upper() for t in req.sec_tickers],
+    )
+
+
+@router.get("/explainability/ml-forecast/{ticker}")
+def explain_ml_forecast_endpoint(ticker: str, db: Session = Depends(get_db)):
+    """
+    FR-043: SHAP explanation of the actual production RandomForest profit
+    forecast (not the 7-feature reference model). Returns unavailable
+    honestly when the model file is missing or inputs are severely OOD.
+    """
+    from backend.app.services.ml_forecast import explain_ml_forecast
+
+    return explain_ml_forecast(db, ticker)

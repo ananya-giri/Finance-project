@@ -10,7 +10,9 @@ export type TabId =
   | 'predictions'
   | 'scenarios'
   | 'recommendations'
-  | 'explainability';
+  | 'explainability'
+  | 'impact'
+  | 'chat';
 
 export interface Company {
   id: number;

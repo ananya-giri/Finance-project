@@ -17,7 +17,7 @@ export const SchedulerTab: React.FC<SchedulerTabProps> = ({ selectedTicker }) =>
     setLoading(true);
     try {
       const [sRes, lRes] = await Promise.all([
-        fetchSchedulerStatus().catch(() => ({ running: true, next_run: 'In 4 hours', active_jobs: 2 })),
+        fetchSchedulerStatus().catch(() => null),
         fetchSchedulerLogs(15).catch(() => []),
       ]);
       setStatus(sRes);
@@ -49,7 +49,7 @@ export const SchedulerTab: React.FC<SchedulerTabProps> = ({ selectedTicker }) =>
     setSimulating(true);
     setMsg(null);
     try {
-      await simulateNewReport(selectedTicker, '10-Q');
+      await simulateNewReport(selectedTicker, 'QUARTERLY_REPORT_10Q');
       setMsg(`Simulated new 10-Q filing ingestion for ${selectedTicker}. Auto-retraining queued.`);
       loadData();
     } catch {
@@ -106,7 +106,7 @@ export const SchedulerTab: React.FC<SchedulerTabProps> = ({ selectedTicker }) =>
           <div className="flex items-center gap-2 mt-2">
             <span className="w-3 h-3 rounded-full bg-emerald-500 animate-pulse" />
             <h3 className="text-xl font-black text-slate-800">
-              {status?.running ? 'Active & Polling' : 'Active (APScheduler)'}
+              {status?.scheduler_active ? 'Active & Polling' : 'Inactive / backend unreachable'}
             </h3>
           </div>
           <p className="text-[11px] text-slate-500 mt-1">Jobs: Financial Check, Model Retraining</p>

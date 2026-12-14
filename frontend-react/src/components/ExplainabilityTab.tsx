@@ -65,28 +65,31 @@ export const ExplainabilityTab: React.FC<ExplainabilityTabProps> = ({ selectedTi
     setLoading(true);
     try {
       const [pRes, tRes] = await Promise.all([
-        explainPrediction({ ticker: selectedTicker, target_type: targetType }),
+        explainPrediction({ ticker: selectedTicker, forecast_type: targetType.toUpperCase(), horizon: 'ANNUAL' }),
         fetchTraceability(selectedTicker),
       ]);
       setData({
-        feature_importance: pRes?.feature_importance || defaultFeatureImportance,
-        key_drivers: pRes?.key_drivers || defaultDrivers,
-        traceability_sources: tRes?.sources || defaultTraceability,
+        feature_importance: pRes?.feature_importance || [],
+        key_drivers: pRes?.key_drivers || [],
+        traceability_sources: tRes?.citations || [],
+        model_explained: pRes?.model_explained,
+        narrative: pRes?.narrative_explanation,
       });
-    } catch {
+    } catch (err: any) {
       setData({
-        feature_importance: defaultFeatureImportance,
-        key_drivers: defaultDrivers,
-        traceability_sources: defaultTraceability,
+        feature_importance: [],
+        key_drivers: [],
+        traceability_sources: [],
+        narrative: err?.response?.data?.detail || err?.message || 'Explainability request failed.',
       });
     } finally {
       setLoading(false);
     }
   };
 
-  const featureData = data?.feature_importance || defaultFeatureImportance;
-  const drivers = data?.key_drivers || defaultDrivers;
-  const sources = data?.traceability_sources || defaultTraceability;
+  const featureData = data?.feature_importance || [];
+  const drivers = data?.key_drivers || [];
+  const sources = data?.traceability_sources || [];
 
   return (
     <div className="space-y-8 p-8 max-w-6xl mx-auto">

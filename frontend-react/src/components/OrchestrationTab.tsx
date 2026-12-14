@@ -30,7 +30,7 @@ export const OrchestrationTab: React.FC<OrchestrationTabProps> = ({ selectedTick
       `[00:02] Dispatching Data Analyst Agent (FR-016)... verified 1,260 historical records.`,
       `[00:04] Market Intelligence Agent (FR-017) synced Fed Funds rate (4.75%) & 10Y Yield (4.28%).`,
       `[00:06] Risk Assessment Agent (FR-018) calculated 95% Historical VaR at -3.42%.`,
-      `[00:08] Forecasting Agent (FR-020) running multi-model grid: Prophet (R2: 0.88), XGBoost (R2: 0.91).`,
+      `[00:08] Forecasting Agent (FR-020) running deterministic scenarios + ML profit forecast.`,
       `[00:10] Scenario Agent (FR-021) modeled +10% Tariff shock and -5% FX devaluation.`,
       `[00:12] Recommendation Agent (FR-019) generated 6 prioritized action recommendations.`,
       `[00:14] Explainability Agent (FR-022) generated SHAP tree explanations & linked SHA-256 hashes.`,

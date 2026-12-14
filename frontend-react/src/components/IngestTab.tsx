@@ -25,8 +25,7 @@ export const IngestTab: React.FC<IngestTabProps> = ({ companies, onRefreshCompan
     try {
       const res = await ingestHistoricalData({
         ticker: ticker.toUpperCase().trim(),
-        years: Number(years),
-        frequency: '1d',
+        minimum_years: Number(years),
       });
       setResult(res);
       onRefreshCompanies();

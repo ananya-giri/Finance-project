@@ -187,6 +187,14 @@ class ChromaService:
             ids = response.get("ids", [[]])[0]
 
             for i, (doc_text, meta, dist, rid) in enumerate(zip(docs, metas, distances, ids)):
+                meta = meta or {}
+                # Cross-company isolation + quarantine, enforced again here
+                # in case stale chunks predate the repair.
+                status = str(meta.get("verification_status", "")).upper()
+                if status.startswith("QUARANTINED") or status == "SAMPLE":
+                    continue
+                if ticker and ticker.upper() != "ALL" and str(meta.get("ticker", "")).upper() != ticker.upper():
+                    continue
                 # ChromaDB cosine distance: similarity = 1 - distance
                 similarity = round(1.0 - float(dist), 4)
                 results.append({

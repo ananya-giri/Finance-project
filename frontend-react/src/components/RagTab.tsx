@@ -19,7 +19,7 @@ export const RagTab: React.FC<RagTabProps> = ({ selectedTicker }) => {
       const res = await fetchRagStatus();
       setStatus(res);
     } catch {
-      setStatus({ total_embeddings: 48, collections: ['sec_filings', 'financial_news'] });
+      setStatus(null);
     }
   };
 
@@ -35,29 +35,22 @@ export const RagTab: React.FC<RagTabProps> = ({ selectedTicker }) => {
 
     try {
       const [sRes, aRes] = await Promise.all([
-        ragSearch(query).catch(() => ({ results: [] })),
+        ragSearch(query, selectedTicker).catch(() => null),
         ragRecommend(query, selectedTicker).catch(() => null),
       ]);
-
-      setResults(sRes?.results || [
-        {
-          file_name: 'AAPL_2024_10K.pdf',
-          similarity: 0.89,
-          snippet: 'Gross margin expanded by 140 basis points, driven by services mix and lower component cost structure.',
-          file_hash: '3f7a8b9c1d2e...',
-        },
-        {
-          file_name: 'Supply_Chain_Risk_Report.pdf',
-          similarity: 0.82,
-          snippet: 'Diversification of assembly partners into Southeast Asia mitigated sea freight transit exposure by 18%.',
-          file_hash: 'a9b8c7d6e5f4...',
-        },
-      ]);
-
+      setResults(
+        (sRes?.evidence || []).map((ev: any) => ({
+          file_name: ev.title || ev.file_name,
+          similarity: ev.similarity_score,
+          snippet: ev.text,
+          verification: ev.metadata?.verification_status,
+        }))
+      );
       setAnswer(
         aRes?.recommendation ||
-        aRes?.answer ||
-        `Based on indexed 10-K and earnings transcript context for ${selectedTicker}, operating margin expansion is predominantly driven by high-margin software & services revenue mix (gross margin +140 bps). Geopolitical exposure is actively managed via multi-region manufacturing vendor redundancy. Context grounded in ChromaDB document store.`
+          (sRes?.evidence?.length
+            ? 'Evidence found below. Grounded recommendation unavailable for this query.'
+            : `No indexed evidence for ${selectedTicker} on this query. Upload/ingest a filing and index it first (Documents tab), or run RAG repair.`)
       );
     } finally {
       setSearching(false);

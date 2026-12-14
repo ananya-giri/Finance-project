@@ -1,12 +1,12 @@
 import logging
 import json
-import random
 from datetime import datetime, timedelta
 from typing import Dict, Any, List, Optional
 from sqlalchemy.orm import Session
 import yfinance as yf
 
 from backend.app.models.market_intelligence import EconomicIndicator, MarketIntelligenceEvent
+from backend.app.config import ALLOW_SAMPLE_EVENTS
 from backend.app.models.update_log import UpdateLog
 
 logger = logging.getLogger("market_intelligence")
@@ -22,7 +22,6 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "name": "EUR / USD",
         "symbol": "EURUSD=X",
         "unit": "USD",
-        "fallback_value": 1.085,
         "frequency": "REALTIME",
         "source": "Forex Live Feed"
     },
@@ -31,7 +30,6 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "name": "GBP / USD",
         "symbol": "GBPUSD=X",
         "unit": "USD",
-        "fallback_value": 1.298,
         "frequency": "REALTIME",
         "source": "Forex Live Feed"
     },
@@ -40,7 +38,6 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "name": "USD / JPY",
         "symbol": "USDJPY=X",
         "unit": "JPY",
-        "fallback_value": 152.4,
         "frequency": "REALTIME",
         "source": "Forex Live Feed"
     },
@@ -49,7 +46,6 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "name": "USD / INR",
         "symbol": "USDINR=X",
         "unit": "INR",
-        "fallback_value": 84.08,
         "frequency": "REALTIME",
         "source": "Forex Live Feed"
     },
@@ -58,7 +54,6 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "name": "USD / CAD",
         "symbol": "CAD=X",
         "unit": "CAD",
-        "fallback_value": 1.385,
         "frequency": "REALTIME",
         "source": "Forex Live Feed"
     },
@@ -69,7 +64,6 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "name": "US Headline CPI YoY",
         "symbol": "CPI-US-HEADLINE",
         "unit": "%",
-        "fallback_value": 2.4,
         "frequency": "MONTHLY",
         "source": "US Bureau of Labor Statistics"
     },
@@ -78,7 +72,6 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "name": "US Core CPI YoY",
         "symbol": "CPI-US-CORE",
         "unit": "%",
-        "fallback_value": 3.3,
         "frequency": "MONTHLY",
         "source": "US Bureau of Labor Statistics"
     },
@@ -87,7 +80,6 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "name": "Eurozone HICP Inflation",
         "symbol": "CPI-EU-HICP",
         "unit": "%",
-        "fallback_value": 2.2,
         "frequency": "MONTHLY",
         "source": "Eurostat"
     },
@@ -96,7 +88,6 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "name": "UK CPI Inflation YoY",
         "symbol": "CPI-UK-HEADLINE",
         "unit": "%",
-        "fallback_value": 2.6,
         "frequency": "MONTHLY",
         "source": "UK Office for National Statistics"
     },
@@ -107,7 +98,6 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "name": "US 10-Year Treasury Yield",
         "symbol": "^TNX",
         "unit": "%",
-        "fallback_value": 4.22,
         "frequency": "REALTIME",
         "source": "CBOE Treasury Yield 10 Years"
     },
@@ -116,7 +106,6 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "name": "US 13-Week Treasury Bill",
         "symbol": "^IRX",
         "unit": "%",
-        "fallback_value": 4.58,
         "frequency": "REALTIME",
         "source": "CBOE 13-Week Treasury Bill"
     },
@@ -125,7 +114,6 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "name": "US Federal Funds Rate (Upper)",
         "symbol": "RATE-FEDFUNDS",
         "unit": "%",
-        "fallback_value": 4.75,
         "frequency": "MONTHLY",
         "source": "Federal Reserve Board"
     },
@@ -134,7 +122,6 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "name": "ECB Main Refinancing Rate",
         "symbol": "RATE-ECB",
         "unit": "%",
-        "fallback_value": 3.40,
         "frequency": "MONTHLY",
         "source": "European Central Bank"
     },
@@ -145,7 +132,6 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "name": "Crude Oil WTI",
         "symbol": "CL=F",
         "unit": "$/bbl",
-        "fallback_value": 71.50,
         "frequency": "REALTIME",
         "source": "NYMEX Energy"
     },
@@ -154,7 +140,6 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "name": "Brent Crude Oil",
         "symbol": "BZ=F",
         "unit": "$/bbl",
-        "fallback_value": 75.80,
         "frequency": "REALTIME",
         "source": "ICE Europe Energy"
     },
@@ -163,7 +148,6 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "name": "Gold Spot / Futures",
         "symbol": "GC=F",
         "unit": "$/oz",
-        "fallback_value": 2735.0,
         "frequency": "REALTIME",
         "source": "COMEX Metals"
     },
@@ -172,7 +156,6 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "name": "Natural Gas Futures",
         "symbol": "NG=F",
         "unit": "$/MMBtu",
-        "fallback_value": 2.85,
         "frequency": "REALTIME",
         "source": "NYMEX Natural Gas"
     },
@@ -181,7 +164,6 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "name": "Copper Futures",
         "symbol": "HG=F",
         "unit": "$/lb",
-        "fallback_value": 4.38,
         "frequency": "REALTIME",
         "source": "COMEX Copper"
     },
@@ -192,7 +174,6 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "name": "S&P 500",
         "symbol": "^GSPC",
         "unit": "pts",
-        "fallback_value": 5860.0,
         "frequency": "REALTIME",
         "source": "S&P Dow Jones"
     },
@@ -201,7 +182,6 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "name": "Nasdaq Composite",
         "symbol": "^IXIC",
         "unit": "pts",
-        "fallback_value": 18510.0,
         "frequency": "REALTIME",
         "source": "Nasdaq"
     },
@@ -210,7 +190,6 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "name": "Dow Jones Industrial",
         "symbol": "^DJI",
         "unit": "pts",
-        "fallback_value": 42920.0,
         "frequency": "REALTIME",
         "source": "S&P Dow Jones"
     },
@@ -219,7 +198,6 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "name": "FTSE 100",
         "symbol": "^FTSE",
         "unit": "pts",
-        "fallback_value": 8240.0,
         "frequency": "REALTIME",
         "source": "London Stock Exchange"
     },
@@ -228,7 +206,6 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "name": "Nikkei 225",
         "symbol": "^N225",
         "unit": "pts",
-        "fallback_value": 38410.0,
         "frequency": "REALTIME",
         "source": "Tokyo Stock Exchange"
     },
@@ -239,7 +216,6 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "name": "Technology & AI Software Growth",
         "symbol": "GROWTH-TECH",
         "unit": "% YoY",
-        "fallback_value": 14.8,
         "frequency": "ANNUAL",
         "source": "Gartner / IDC Consensus"
     },
@@ -248,7 +224,6 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "name": "Clean Energy & Renewables Growth",
         "symbol": "GROWTH-CLEAN-ENERGY",
         "unit": "% YoY",
-        "fallback_value": 18.5,
         "frequency": "ANNUAL",
         "source": "IEA Market Intelligence"
     },
@@ -257,7 +232,6 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "name": "Semiconductor Manufacturing Growth",
         "symbol": "GROWTH-SEMICONDUCTOR",
         "unit": "% YoY",
-        "fallback_value": 13.2,
         "frequency": "ANNUAL",
         "source": "WSTS Semiconductor Industry"
     },
@@ -266,7 +240,6 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "name": "Healthcare & Biotech Growth",
         "symbol": "GROWTH-HEALTHCARE",
         "unit": "% YoY",
-        "fallback_value": 7.4,
         "frequency": "ANNUAL",
         "source": "IQVIA Market Outlook"
     },
@@ -275,7 +248,6 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "name": "Financial Services & Fintech Growth",
         "symbol": "GROWTH-FINTECH",
         "unit": "% YoY",
-        "fallback_value": 6.8,
         "frequency": "ANNUAL",
         "source": "Financial Stability Board"
     }
@@ -472,59 +444,203 @@ class MarketIntelligenceService:
     - FR-009: Impact classification engine (Financial, Regulatory, Political, Environmental, Supply Chain, Competitive)
     """
 
+    # FRED series for macro indicators (fredgraph.csv needs no API key).
+    FRED_SERIES = {
+        "CPI-US-HEADLINE": ("CPIAUCSL", "yoy"),
+        "CPI-US-CORE": ("CPILFESL", "yoy"),
+        "RATE-FEDFUNDS": ("FEDFUNDS", "level"),
+    }
+    # Industry growth has no free authoritative feed here; use sector ETF
+    # 1-year price change as a clearly labelled proxy, never as revenue growth.
+    INDUSTRY_PROXY_ETFS = {
+        "GROWTH-TECH": "XLK",
+        "GROWTH-CLEAN-ENERGY": "ICLN",
+        "GROWTH-SEMICONDUCTOR": "SMH",
+        "GROWTH-HEALTHCARE": "XLV",
+        "GROWTH-FINTECH": "XLF",
+    }
+
+    @classmethod
+    def _fred_value(cls, series_id: str, mode: str):
+        """Latest FRED value (level or YoY %) plus recent history, or None."""
+        import csv
+        import io
+
+        import requests
+
+        try:
+            resp = requests.get(
+                f"https://fred.stlouisfed.org/graph/fredgraph.csv?id={series_id}&cosd=2022-01-01",
+                timeout=20,
+            )
+            resp.raise_for_status()
+            rows = [
+                (row[0], float(row[1]))
+                for row in csv.reader(io.StringIO(resp.text))
+                if len(row) == 2 and row[1] not in (".", "", "value")
+                and row[0] != "observation_date"
+            ]
+            if len(rows) < 13:
+                return None
+            values = [v for _, v in rows]
+            if mode == "yoy":
+                series = [
+                    (values[i] / values[i - 12] - 1.0) * 100.0
+                    for i in range(12, len(values))
+                ]
+            else:
+                series = values
+            return round(series[-1], 4), round(series[-2], 4), [round(v, 3) for v in series[-7:]]
+        except Exception as e:
+            logger.warning(f"FRED fetch failed for {series_id}: {e}")
+            return None
+
+    @classmethod
+    def _yfinance_value(cls, symbol: str, period: str = "7d"):
+        try:
+            hist = yf.Ticker(symbol).history(period=period)
+            if hist is None or hist.empty:
+                return None
+            closes = [float(c) for c in hist["Close"].tolist() if c == c]
+            if not closes:
+                return None
+            prev = closes[-2] if len(closes) >= 2 else closes[-1]
+            return round(closes[-1], 4), round(prev, 4), [round(c, 3) for c in closes[-7:]]
+        except Exception as e:
+            logger.warning(f"yfinance fetch failed for {symbol}: {e}")
+            return None
+
+    @classmethod
+    def _yfinance_batch(cls, symbols: List[str], period: str = "7d") -> Dict[str, Any]:
+        """Fetch closes for many symbols via the Yahoo chart API, concurrently.
+
+        The yfinance library path times out (30s per symbol) behind some
+        proxies, which made a full sync take many minutes; direct chart
+        calls with a short timeout fail fast and report symbols
+        unavailable instead of hanging the request.
+        """
+        from concurrent.futures import ThreadPoolExecutor
+        from urllib.parse import quote
+
+        import requests
+
+        range_map = {"7d": "7d", "1y": "1y"}
+        yahoo_range = range_map.get(period, "7d")
+
+        def fetch(symbol: str):
+            try:
+                url = (
+                    "https://query1.finance.yahoo.com/v8/finance/chart/"
+                    f"{quote(symbol, safe='')}?range={yahoo_range}&interval=1d"
+                )
+                resp = requests.get(
+                    url,
+                    headers={"User-Agent": "Mozilla/5.0 (FinIntel market intelligence)"},
+                    timeout=10,
+                )
+                resp.raise_for_status()
+                result = resp.json()["chart"]["result"][0]
+                closes = [
+                    float(c)
+                    for c in result["indicators"]["quote"][0]["close"]
+                    if c is not None
+                ]
+                if not closes:
+                    return symbol, None
+                prev = closes[-2] if len(closes) >= 2 else closes[-1]
+                return symbol, (
+                    round(closes[-1], 4),
+                    round(prev, 4),
+                    [round(c, 3) for c in closes[-7:]],
+                    closes,
+                )
+            except Exception as e:
+                logger.warning(f"Yahoo chart fetch failed for {symbol}: {e}")
+                return symbol, None
+
+        results: Dict[str, Any] = {}
+        if not symbols:
+            return results
+        with ThreadPoolExecutor(max_workers=min(8, len(symbols))) as pool:
+            for symbol, value in pool.map(fetch, symbols):
+                if value is not None:
+                    results[symbol] = value
+        return results
+
     @classmethod
     def collect_all_indicators(cls, db: Session) -> Dict[str, Any]:
         """
-        FR-005 & FR-006: Ingests all 6 categories of economic indicators.
-        Uses live yfinance quotes when market ticker is present,
-        with realistic historical sparklines.
+        FR-005 & FR-006: Ingests all 6 categories of economic indicators
+        from live sources only (yfinance market quotes, FRED macro series,
+        sector-ETF proxies for industry growth). Indicators whose live
+        source fails are reported unavailable and left untouched — no
+        fallback constants or random sparklines are ever stored as data.
         """
         updated_count = 0
         created_count = 0
+        unavailable: List[str] = []
+
+        market_symbols = [
+            item["symbol"]
+            for item in ECONOMIC_INDICATOR_DEFINITIONS
+            if item["symbol"] not in cls.FRED_SERIES
+            and item["symbol"] not in cls.INDUSTRY_PROXY_ETFS
+        ]
+        market_batch = cls._yfinance_batch(market_symbols, period="7d")
+        etf_batch = cls._yfinance_batch(
+            sorted(set(cls.INDUSTRY_PROXY_ETFS.values())), period="1y"
+        )
 
         for item in ECONOMIC_INDICATOR_DEFINITIONS:
             symbol = item["symbol"]
-            curr_val = item["fallback_value"]
-            prev_val = round(curr_val * (1 - random.uniform(-0.015, 0.015)), 4)
-            change_24h = 0.0
-            change_pct = 0.0
-            sparkline = []
+            source = item["source"]
+            fetched = None
+            if symbol in cls.FRED_SERIES:
+                series_id, mode = cls.FRED_SERIES[symbol]
+                fetched = cls._fred_value(series_id, mode)
+                source = f"FRED ({series_id})"
+            elif symbol in cls.INDUSTRY_PROXY_ETFS:
+                etf = cls.INDUSTRY_PROXY_ETFS[symbol]
+                raw = etf_batch.get(etf)
+                if raw is not None:
+                    closes = raw[3]
+                    if len(closes) >= 2 and closes[0] > 0:
+                        yoy = (closes[-1] / closes[0] - 1.0) * 100.0
+                        fetched = (round(yoy, 4), round(yoy, 4), [])
+                        source = f"{etf} ETF 1y price change (proxy, not industry revenue growth)"
+            elif any(symbol.startswith(p) for p in ["^", "CL=", "BZ=", "GC=", "NG=", "HG=", "EURUSD", "GBPUSD", "USDJPY", "USDINR", "CAD="]):
+                raw = market_batch.get(symbol)
+                fetched = raw[:3] if raw is not None else None
+                source = f"yfinance ({symbol})"
 
-            # Try live fetch for real market tickers
-            if any(symbol.startswith(p) for p in ["^", "CL=", "BZ=", "GC=", "NG=", "HG=", "EURUSD", "GBPUSD", "USDJPY", "USDINR", "CAD="]):
-                try:
-                    ticker_obj = yf.Ticker(symbol)
-                    hist = ticker_obj.history(period="7d")
-                    if not hist.empty and len(hist) >= 1:
-                        closes = hist["Close"].tolist()
-                        curr_val = round(float(closes[-1]), 4)
-                        if len(closes) >= 2:
-                            prev_val = round(float(closes[-2]), 4)
-                        sparkline = [round(float(c), 3) for c in closes]
-                except Exception as e:
-                    logger.warning(f"Could not fetch live data for {symbol}: {e}. Using fallback.")
-
-            if not sparkline:
-                # Generate realistic 7-point sparkline
-                base = curr_val
-                sparkline = [round(base * (1 + random.uniform(-0.02, 0.02)), 3) for _ in range(6)]
-                sparkline.append(round(curr_val, 3))
-
-            if prev_val and prev_val > 0:
-                change_24h = round(curr_val - prev_val, 4)
-                change_pct = round((change_24h / prev_val) * 100, 2)
+            if fetched is None:
+                unavailable.append(symbol)
+                # Mark any pre-existing row stale so old fallback constants
+                # are never presented as live data.
+                existing_stale = (
+                    db.query(EconomicIndicator)
+                    .filter(EconomicIndicator.symbol == symbol)
+                    .first()
+                )
+                if existing_stale and "stale" not in (existing_stale.source or ""):
+                    existing_stale.source = f"{existing_stale.source} (stale, no live source)"
+                continue
+            curr_val, prev_val, sparkline = fetched
+            change_24h = round(curr_val - prev_val, 4) if prev_val else 0.0
+            change_pct = round((change_24h / prev_val) * 100, 2) if prev_val else 0.0
 
             existing = db.query(EconomicIndicator).filter(EconomicIndicator.symbol == symbol).first()
             if existing:
-                existing.previous_value = existing.current_value
+                existing.previous_value = prev_val
                 existing.current_value = curr_val
                 existing.change_24h = change_24h
                 existing.change_pct_24h = change_pct
                 existing.historical_sparkline = json.dumps(sparkline)
+                existing.source = source
                 existing.last_updated = datetime.utcnow()
                 updated_count += 1
             else:
-                new_ind = EconomicIndicator(
+                db.add(EconomicIndicator(
                     category=item["category"],
                     name=item["name"],
                     symbol=symbol,
@@ -534,19 +650,22 @@ class MarketIntelligenceService:
                     change_24h=change_24h,
                     change_pct_24h=change_pct,
                     frequency=item["frequency"],
-                    source=item["source"],
+                    source=source,
                     historical_sparkline=json.dumps(sparkline),
                     last_updated=datetime.utcnow()
-                )
-                db.add(new_ind)
+                ))
                 created_count += 1
 
         db.commit()
-        logger.info(f"FR-005/006 Ingestion complete: {created_count} created, {updated_count} updated.")
+        logger.info(
+            f"FR-005/006 ingestion: {created_count} created, {updated_count} updated, "
+            f"{len(unavailable)} unavailable {unavailable}."
+        )
         return {
-            "status": "SUCCESS",
+            "status": "SUCCESS" if not unavailable else "PARTIAL",
             "indicators_created": created_count,
             "indicators_updated": updated_count,
+            "indicators_unavailable": unavailable,
             "total_indicators": len(ECONOMIC_INDICATOR_DEFINITIONS)
         }
 
@@ -555,6 +674,9 @@ class MarketIntelligenceService:
         """
         Seeds foundational geopolitical, regulatory, and market reports (FR-007, FR-008, FR-009).
         """
+        if not ALLOW_SAMPLE_EVENTS:
+            logger.info("Sample seed events disabled (FININTEL_ALLOW_SAMPLE_EVENTS=false).")
+            return
         count = db.query(MarketIntelligenceEvent).count()
         if count == 0:
             logger.info("Seeding initial FR-007/008/009 market intelligence events...")
@@ -566,8 +688,8 @@ class MarketIntelligenceService:
                     impact_category=ev["impact_category"],
                     severity=ev["severity"],
                     sentiment=ev["sentiment"],
-                    confidence_score=0.92,
-                    source=ev["source"],
+                    confidence_score=0.5,
+                    source="SAMPLE_SEED",
                     source_url=ev.get("source_url"),
                     affected_sectors=json.dumps(ev.get("affected_sectors", [])),
                     affected_tickers=json.dumps(ev.get("affected_tickers", [])),
@@ -633,8 +755,8 @@ class MarketIntelligenceService:
             severity = "LOW"
 
         # Sentiment
-        neg_words = ["tariff", "sanction", "restriction", "curb", "fine", "penalty", "loss", "decline", "crisis", "dispute"]
-        pos_words = ["growth", "record", "expansion", "breakthrough", "stimulus", "subsidy", "profit", "surge", "approved"]
+        neg_words = ["tariff", "sanction", "restriction", "curb", "fine", "penalty", "loss", "decline", "crisis", "dispute", "crash", "bear market", "struggles", "downgrade", "lawsuit", "probe", "misses", "falls", "drops", "weak", "warning", "layoff", "recall", "ban "]
+        pos_words = ["growth", "record", "expansion", "breakthrough", "stimulus", "subsidy", "profit", "surge", "approved", "winner", "upside", "beats", "upgrade", "gains", "rises", "strong", "bullish", "rally", "dividend increase"]
         neg_count = sum(1 for w in neg_words if w in lower)
         pos_count = sum(1 for w in pos_words if w in lower)
         if neg_count > pos_count:
@@ -696,54 +818,72 @@ class MarketIntelligenceService:
     @classmethod
     def collect_live_market_news(cls, db: Session) -> int:
         """
-        FR-008: Fetches relevant market news articles and reports.
-        Uses yfinance news streams for key macro index tickers.
+        FR-008: Fetches relevant market news articles via Yahoo Finance RSS
+        for tracked companies plus SPY. (The yfinance news path times out
+        behind some proxies; RSS is fast and fails cleanly.)
         """
+        import xml.etree.ElementTree as ET
+        from email.utils import parsedate_to_datetime
+
+        import requests
+
+        from backend.app.models.company import Company
+
         collected = 0
-        tickers_to_check = ["SPY", "AAPL", "NVDA"]
+        tracked = [c.ticker for c in db.query(Company).all() if c.ticker]
+        tickers_to_check = sorted(set(tracked + ["SPY"]))
 
         for t in tickers_to_check:
             try:
-                tk = yf.Ticker(t)
-                news_items = tk.news
-                if not news_items:
-                    continue
-
-                for item in news_items[:2]:
-                    # Extract title and link
-                    title = item.get("title") or (item.get("content", {}).get("title") if isinstance(item.get("content"), dict) else None)
+                resp = requests.get(
+                    "https://feeds.finance.yahoo.com/rss/2.0/headline",
+                    params={"s": t, "region": "US", "lang": "en-US"},
+                    headers={"User-Agent": "Mozilla/5.0 (FinIntel market intelligence)"},
+                    timeout=15,
+                )
+                resp.raise_for_status()
+                root = ET.fromstring(resp.content)
+                items = root.findall(".//item")[:3]
+                for item in items:
+                    title = (item.findtext("title") or "").strip()
                     if not title:
                         continue
-
-                    # Check if already exists
-                    existing = db.query(MarketIntelligenceEvent).filter(MarketIntelligenceEvent.title == title).first()
+                    existing = (
+                        db.query(MarketIntelligenceEvent)
+                        .filter(MarketIntelligenceEvent.title == title[:290])
+                        .first()
+                    )
                     if existing:
                         continue
-
-                    summary = item.get("summary") or title
-                    pub_time = item.get("providerPublishTime")
-                    ev_date = datetime.fromtimestamp(pub_time) if pub_time else datetime.utcnow()
-                    publisher = item.get("publisher", "Market News Service")
-                    link = item.get("link", "")
-
-                    # Classify through FR-009 engine
+                    summary = (item.findtext("description") or title).strip()
+                    link = (item.findtext("link") or "").strip()
+                    pub_date_raw = item.findtext("pubDate")
+                    try:
+                        ev_date = (
+                            parsedate_to_datetime(pub_date_raw).replace(tzinfo=None)
+                            if pub_date_raw
+                            else datetime.utcnow()
+                        )
+                    except Exception:
+                        ev_date = datetime.utcnow()
                     classified = cls.classify_external_event(f"{title}. {summary}")
-
-                    ev = MarketIntelligenceEvent(
+                    affected = classified["affected_tickers"] or []
+                    if t != "SPY" and t not in affected:
+                        affected.append(t)
+                    db.add(MarketIntelligenceEvent(
                         title=title[:290],
-                        summary=summary,
+                        summary=summary[:2000],
                         event_type="NEWS_ARTICLE",
                         impact_category=classified["impact_category"],
                         severity=classified["severity"],
                         sentiment=classified["sentiment"],
                         confidence_score=classified["confidence_score"],
-                        source=publisher,
+                        source="Yahoo Finance RSS",
                         source_url=link,
                         affected_sectors=json.dumps(classified["affected_sectors"]),
-                        affected_tickers=json.dumps(classified["affected_tickers"] or [t]),
-                        event_date=ev_date
-                    )
-                    db.add(ev)
+                        affected_tickers=json.dumps(affected),
+                        event_date=ev_date,
+                    ))
                     collected += 1
             except Exception as e:
                 logger.warning(f"Error fetching live news for {t}: {e}")

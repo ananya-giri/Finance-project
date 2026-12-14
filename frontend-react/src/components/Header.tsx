@@ -30,6 +30,8 @@ export const Header: React.FC<HeaderProps> = ({
     scenarios: { title: 'Scenario Analysis (FR-034–036)', subtitle: 'Macro shock simulation (Tariffs, Currency, Rates, Supply Chain, Downturn)' },
     recommendations: { title: 'Strategic Recommendations (FR-037–040)', subtitle: 'AI strategic guidance prioritized across 6 pillars with LLM rationale' },
     explainability: { title: 'Explainable AI & SHAP (FR-041–044)', subtitle: 'SHAP feature attribution, key driver ranking, and source document traceability' },
+    impact: { title: 'Impact Assessment (FR-024–027)', subtitle: 'Quantified external-event impact on revenue, EBITDA, costs, cash flow and market share' },
+    chat: { title: 'Multilingual Chat (FR-045–047)', subtitle: 'Ask in your language; grounded answers in the same language, with voice' },
   };
 
   const current = titles[currentTab] || { title: 'FinIntel', subtitle: 'Financial Intelligence' };

@@ -14,6 +14,7 @@ from backend.app.models.company import Company
 from backend.app.models.unstructured_doc import UnstructuredDocument
 from backend.app.models.financial_statement import FinancialStatement
 from backend.app.services.metrics_engine import MetricsEngine
+from backend.app.services.document_quality import assess_document, parse_metadata
 
 logger = logging.getLogger("document_ingestion")
 
@@ -103,10 +104,49 @@ class DocumentIngestionService:
         if not period_date:
             period_date = date.today()
 
+        # 2b. Verify document-to-company mapping before it can affect
+        # metrics, RAG evidence or recommendations. Exact duplicates return
+        # the existing document instead of creating another copy.
+        assessment = assess_document(
+            ticker=ticker,
+            file_name=original_filename,
+            title=title or "",
+            text=extracted_text,
+            source=str((custom_metadata or {}).get("source", "")),
+            custom_metadata=custom_metadata,
+        )
+        for existing in db.query(UnstructuredDocument).filter(UnstructuredDocument.ticker == ticker).all():
+            existing_meta = parse_metadata(existing.metadata_json)
+            if existing_meta.get("content_hash") and existing_meta.get("content_hash") == assessment["content_hash"]:
+                try:
+                    saved_file_path.unlink(missing_ok=True)
+                except Exception:
+                    pass
+                return {
+                    "status": "DUPLICATE",
+                    "document_id": existing.id,
+                    "ticker": ticker,
+                    "doc_type": existing.doc_type,
+                    "type_label": SUPPORTED_DOC_TYPES.get(existing.doc_type, existing.doc_type),
+                    "title": existing.title,
+                    "fiscal_period": existing.fiscal_period,
+                    "file_size": existing.file_size_bytes,
+                    "text_length": existing.text_length,
+                    "metrics_updated": False,
+                    "chunks_indexed": 0,
+                    "verification_status": existing_meta.get("verification_status", "UNVERIFIED_UPLOAD"),
+                    "message": "Exact duplicate of an existing document; no new copy stored.",
+                    "content_snippet": (existing.content_snippet or "")[:300],
+                }
+        evidence_eligible = (
+            not assessment["verification_status"].startswith("QUARANTINED")
+            and assessment["verification_status"] != "SAMPLE"
+        )
+
         # 3. If statement is tabular financial data (Income Statement, Balance Sheet, Cash Flow),
         # parse line items and feed to MetricsEngine (FR-003)
         metrics_updated = False
-        if doc_type_clean in ["INCOME_STATEMENT", "BALANCE_SHEET", "CASH_FLOW"]:
+        if evidence_eligible and doc_type_clean in ["INCOME_STATEMENT", "BALANCE_SHEET", "CASH_FLOW"]:
             # Store in financial_statements table
             stmt_dict = structured_data_extracted if structured_data_extracted else {"raw_notes": extracted_text[:2000]}
             
@@ -143,9 +183,9 @@ class DocumentIngestionService:
             "date": period_date.isoformat(),
             "industry": company.industry or "Corporate",
             "geography": company.country or "Global",
-            "confidence_score": 0.98 if ext in [".pdf", ".csv", ".xlsx"] else 0.92,
             "doc_category": SUPPORTED_DOC_TYPES[doc_type_clean],
-            **(custom_metadata or {})
+            **(custom_metadata or {}),
+            **assessment,
         }
 
         # 5. Store in unstructured_documents table
@@ -169,8 +209,10 @@ class DocumentIngestionService:
         db.commit()
         db.refresh(unstructured_doc)
 
-        # 6. Automatic FR-010 Vector Indexing into Persistent Vector Storage
+        # 6. Automatic FR-010 Vector Indexing into Persistent Vector Storage.
+        # RAGService itself refuses quarantined/sample documents.
         chunks_indexed = 0
+        rag_res: Dict[str, Any] = {"status": "SKIPPED", "chunks_count": 0}
         try:
             from backend.app.services.rag_service import RAGService
             rag_res = RAGService.index_document(
@@ -182,9 +224,10 @@ class DocumentIngestionService:
             chunks_indexed = rag_res.get("chunks_count", 0)
         except Exception as e:
             logger.warning(f"Auto vector indexing for doc #{unstructured_doc.id} deferred: {e}")
+            rag_res = {"status": "FAILED", "chunks_count": 0, "message": str(e)}
 
         return {
-            "status": "SUCCESS",
+            "status": "SUCCESS" if evidence_eligible else assessment["verification_status"],
             "document_id": unstructured_doc.id,
             "ticker": company.ticker,
             "doc_type": doc_type_clean,
@@ -195,6 +238,10 @@ class DocumentIngestionService:
             "text_length": len(extracted_text),
             "metrics_updated": metrics_updated,
             "chunks_indexed": chunks_indexed,
+            "verification_status": assessment["verification_status"],
+            "verification_reason": assessment["verification_reason"],
+            "declared_ticker": assessment["declared_ticker"],
+            "rag_indexing": rag_res,
             "content_snippet": snippet[:300] + "..." if len(snippet) > 300 else snippet
         }
 

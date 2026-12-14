@@ -5,11 +5,20 @@ import { FileUp, FileText, CheckCircle, AlertCircle, RefreshCw, Key, ShieldCheck
 
 interface DocumentsTabProps {
   documents: DocumentItem[];
+  selectedTicker: string;
   onRefreshDocuments: () => void;
 }
 
-export const DocumentsTab: React.FC<DocumentsTabProps> = ({ documents, onRefreshDocuments }) => {
+const DOC_TYPES = [
+  'ANNUAL_REPORT', 'QUARTERLY_REPORT', 'INCOME_STATEMENT', 'BALANCE_SHEET',
+  'CASH_FLOW', 'INVESTOR_PRESENTATION', 'EARNINGS_CALL_TRANSCRIPT',
+];
+
+export const DocumentsTab: React.FC<DocumentsTabProps> = ({ documents, selectedTicker, onRefreshDocuments }) => {
   const [file, setFile] = useState<File | null>(null);
+  const [ticker, setTicker] = useState(selectedTicker);
+  const [docType, setDocType] = useState('ANNUAL_REPORT');
+  const [title, setTitle] = useState('');
   const [uploading, setUploading] = useState(false);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -22,8 +31,16 @@ export const DocumentsTab: React.FC<DocumentsTabProps> = ({ documents, onRefresh
     setErrorMsg(null);
 
     try {
-      const res = await uploadDocument(file);
-      setSuccessMsg(`Document "${file.name}" uploaded, parsed & hashed (SHA-256) into ChromaDB!`);
+      const res = await uploadDocument(file, {
+        ticker: ticker.toUpperCase().trim(),
+        doc_type: docType,
+        title: title || file.name,
+      });
+      setSuccessMsg(
+        `Document "${file.name}": status ${res.status}, verification ${res.verification_status}` +
+        (res.verification_reason ? ` — ${res.verification_reason}` : '') +
+        `, chunks indexed: ${res.chunks_indexed ?? 0}.`
+      );
       setFile(null);
       onRefreshDocuments();
     } catch (err: any) {
@@ -54,10 +71,26 @@ export const DocumentsTab: React.FC<DocumentsTabProps> = ({ documents, onRefresh
         <div className="clay-card p-6 md:col-span-1">
           <h3 className="text-sm font-bold text-slate-700 uppercase tracking-wider mb-4">Upload Financial Report</h3>
           <form onSubmit={handleUpload} className="space-y-4">
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1.5">Ticker</label>
+              <input type="text" value={ticker} onChange={(e) => setTicker(e.target.value.toUpperCase())}
+                className="w-full clay-input font-bold tracking-wider" required />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1.5">Document Type (FR-002)</label>
+              <select value={docType} onChange={(e) => setDocType(e.target.value)} className="w-full clay-input">
+                {DOC_TYPES.map((dt) => (<option key={dt} value={dt}>{dt}</option>))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 mb-1.5">Title</label>
+              <input type="text" value={title} onChange={(e) => setTitle(e.target.value)}
+                placeholder="e.g. Apple 2025 10-K" className="w-full clay-input" />
+            </div>
             <div className="border-2 border-dashed border-slate-300 hover:border-indigo-400 rounded-2xl p-6 text-center cursor-pointer transition-colors bg-white/40">
               <input
                 type="file"
-                accept=".pdf,.txt,.md,.json"
+                accept=".pdf,.txt,.md,.json,.csv,.xlsx,.xls"
                 onChange={(e) => {
                   if (e.target.files && e.target.files[0]) {
                     setFile(e.target.files[0]);
@@ -71,7 +104,7 @@ export const DocumentsTab: React.FC<DocumentsTabProps> = ({ documents, onRefresh
                 <p className="text-xs font-bold text-slate-700">
                   {file ? file.name : 'Click or drag file here'}
                 </p>
-                <p className="text-[10px] text-slate-400 mt-1">PDF, TXT, MD up to 25MB</p>
+                <p className="text-[10px] text-slate-400 mt-1">PDF, TXT, CSV, XLSX up to 25MB</p>
               </label>
             </div>
 
@@ -82,7 +115,7 @@ export const DocumentsTab: React.FC<DocumentsTabProps> = ({ documents, onRefresh
             >
               {uploading ? (
                 <>
-                  <RefreshCw className="w-4 h-4 animate-spin" /> Indexing into ChromaDB...
+                  <RefreshCw className="w-4 h-4 animate-spin" /> Verifying & indexing...
                 </>
               ) : (
                 <>
@@ -127,33 +160,39 @@ export const DocumentsTab: React.FC<DocumentsTabProps> = ({ documents, onRefresh
                 <tr className="border-b border-slate-200 text-slate-400 font-bold uppercase tracking-wider">
                   <th className="pb-2.5">File Name</th>
                   <th className="pb-2.5">Type</th>
-                  <th className="pb-2.5">SHA-256 Hash</th>
-                  <th className="pb-2.5">Chunks</th>
+                  <th className="pb-2.5">Ticker</th>
+                  <th className="pb-2.5">Verification</th>
                   <th className="pb-2.5">RAG Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {documents.map((doc) => (
+                {documents.map((doc: any) => {
+                  let verification = 'UNVERIFIED_UPLOAD';
+                  try {
+                    verification = JSON.parse(doc.metadata_json || '{}').verification_status || verification;
+                  } catch { /* keep default */ }
+                  const eligible = !verification.startsWith('QUARANTINED') && verification !== 'SAMPLE';
+                  return (
                   <tr key={doc.id} className="hover:bg-slate-50/50">
                     <td className="py-3 font-bold text-slate-800 flex items-center gap-1.5">
                       <FileText className="w-3.5 h-3.5 text-indigo-500" />
-                      {doc.file_name}
+                      {doc.title || doc.file_name}
                     </td>
-                    <td className="py-3 text-slate-500 uppercase font-semibold">{doc.doc_type || 'PDF'}</td>
-                    <td className="py-3 text-slate-400 font-mono text-[11px] truncate max-w-xs">
-                      <span className="flex items-center gap-1">
-                        <Key className="w-3 h-3 text-slate-400 shrink-0" />
-                        {doc.file_hash ? `${doc.file_hash.slice(0, 12)}...` : 'sha256:verified'}
+                    <td className="py-3 text-slate-500 uppercase font-semibold">{doc.doc_type || '—'}</td>
+                    <td className="py-3 text-slate-600 font-bold">{doc.ticker || '—'}</td>
+                    <td className="py-3">
+                      <span className={`clay-badge border ${eligible ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-rose-50 text-rose-700 border-rose-200'}`}>
+                        {verification}
                       </span>
                     </td>
-                    <td className="py-3 text-slate-600 font-bold">{doc.chunk_count || '12'}</td>
                     <td className="py-3">
                       <span className="clay-badge bg-indigo-50 text-indigo-700 border border-indigo-200">
-                        <ShieldCheck className="w-3 h-3 mr-1" /> Chroma RAG
+                        <ShieldCheck className="w-3 h-3 mr-1" /> {eligible ? 'Evidence eligible' : 'Excluded from RAG'}
                       </span>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
                 {documents.length === 0 && (
                   <tr>
                     <td colSpan={5} className="py-8 text-center text-slate-400">

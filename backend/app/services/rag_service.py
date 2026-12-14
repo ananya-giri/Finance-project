@@ -13,6 +13,7 @@ from backend.app.models.unstructured_doc import UnstructuredDocument
 from backend.app.models.document_chunk import DocumentChunk
 from backend.app.models.company import Company
 from backend.app.config import UPLOAD_DIR
+from backend.app.services.document_quality import assess_document, is_evidence_eligible, parse_metadata
 
 logger = logging.getLogger("rag_service")
 
@@ -181,6 +182,45 @@ class RAGService:
         # Normalize line breaks to guarantee cross-platform hash consistency
         text = text.replace("\r\n", "\n").strip()
 
+        # Document-to-company verification: a mismatched or sample document
+        # must never become evidence for the filed ticker. Remove any stale
+        # chunks from a previous indexing run so quarantine actually bites.
+        existing_meta = parse_metadata(doc.metadata_json)
+        assessment = assess_document(
+            ticker=doc.ticker,
+            file_name=doc.file_name or "",
+            title=doc.title or "",
+            text=text,
+            source=str(existing_meta.get("source", "")),
+            custom_metadata=existing_meta,
+        )
+        # Preserve an explicit duplicate quarantine recorded by repair.
+        if str(existing_meta.get("verification_status", "")).upper() == "QUARANTINED_DUPLICATE":
+            assessment["verification_status"] = "QUARANTINED_DUPLICATE"
+            assessment["verification_reason"] = existing_meta.get(
+                "verification_reason", "Exact duplicate of an earlier document."
+            )
+            assessment["confidence_score"] = 0.0
+        if not is_evidence_eligible(assessment):
+            removed = (
+                db.query(DocumentChunk)
+                .filter(DocumentChunk.document_id == document_id)
+                .delete(synchronize_session=False)
+            )
+            merged_meta = {**existing_meta, **assessment}
+            doc.metadata_json = json.dumps(merged_meta)
+            db.commit()
+            return {
+                "status": "SKIPPED",
+                "document_id": document_id,
+                "ticker": doc.ticker,
+                "title": doc.title,
+                "chunks_count": 0,
+                "chunks_removed": removed,
+                "verification_status": assessment["verification_status"],
+                "message": assessment["verification_reason"],
+            }
+
         # Compute full-content SHA-256
         doc_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
 
@@ -226,7 +266,10 @@ class RAGService:
         doc_meta["date"] = doc_meta.get("date", doc.uploaded_at.date().isoformat() if doc.uploaded_at else datetime.utcnow().date().isoformat())
         doc_meta["industry"] = doc_meta.get("industry", "Corporate")
         doc_meta["geography"] = doc_meta.get("geography", "Global")
-        doc_meta["confidence_score"] = float(doc_meta.get("confidence_score", 0.95))
+        # Confidence comes from verification, not from the file extension.
+        doc_meta.update(assessment)
+        doc_meta["confidence_score"] = float(assessment["confidence_score"])
+        doc.metadata_json = json.dumps({**existing_meta, **assessment})
 
         # Chunk document text
         chunks = RAGService.chunk_text(text)
@@ -365,11 +408,16 @@ class RAGService:
         geography: Optional[str] = None,
         min_confidence: Optional[float] = None,
         min_similarity: float = 0.35,
-        top_k: int = 5
+        top_k: int = 5,
+        include_sample: bool = False
     ) -> Dict[str, Any]:
         """
         FR-011, FR-012, FR-013: Semantic Retrieval with Multi-Attribute Metadata Filtering
         and Near-Duplicate Suppression.
+
+        Cross-company isolation is enforced in SQL on both the chunk ticker
+        and the parent document ticker, and quarantined/sample documents are
+        excluded unless include_sample is explicitly requested.
         """
         query_clean = query.strip()
         if not query_clean:
@@ -387,8 +435,14 @@ class RAGService:
             UnstructuredDocument, DocumentChunk.document_id == UnstructuredDocument.id
         )
 
+        # A chunk whose denormalized ticker disagrees with its parent
+        # document is contaminated and must never be returned.
+        chunk_query = chunk_query.filter(DocumentChunk.ticker == UnstructuredDocument.ticker)
         if ticker and ticker.upper() != "ALL":
-            chunk_query = chunk_query.filter(DocumentChunk.ticker == ticker.upper())
+            chunk_query = chunk_query.filter(
+                DocumentChunk.ticker == ticker.upper(),
+                UnstructuredDocument.ticker == ticker.upper(),
+            )
         if doc_type and doc_type.upper() != "ALL":
             chunk_query = chunk_query.filter(DocumentChunk.doc_type == doc_type.upper())
         if fiscal_period and fiscal_period.upper() != "ALL":
@@ -419,6 +473,12 @@ class RAGService:
                 meta = json.loads(chunk.metadata_json)
             except Exception:
                 meta = {}
+
+            if not is_evidence_eligible(meta, include_sample=include_sample):
+                continue
+            doc_meta = parse_metadata(doc.metadata_json)
+            if not is_evidence_eligible(doc_meta, include_sample=include_sample):
+                continue
 
             # FR-013: Apply remaining metadata filters
             if industry and industry.upper() != "ALL":
@@ -518,7 +578,8 @@ class RAGService:
                         "date": item["meta"].get("date", "N/A"),
                         "industry": item["meta"].get("industry", "Corporate"),
                         "geography": item["meta"].get("geography", "Global"),
-                        "confidence_score": item["meta"].get("confidence_score", 0.95),
+                        "confidence_score": item["meta"].get("confidence_score", 0.75),
+                        "verification_status": item["meta"].get("verification_status", "UNVERIFIED_UPLOAD"),
                         "doc_category": item["meta"].get("doc_category", chunk.doc_type)
                     }
                 })
@@ -676,18 +737,51 @@ class RAGService:
 
     @staticmethod
     def get_rag_status(db: Session) -> Dict[str, Any]:
-        """Returns statistics on the vector index, embedding model, and chunk store."""
-        total_docs = db.query(UnstructuredDocument).count()
+        """Returns honest vector-index status.
+
+        READY only when at least one eligible document is indexed and every
+        eligible document has chunks. EMPTY means no chunks at all;
+        DEGRADED means some eligible documents are still unindexed.
+        Quarantined/sample documents are reported separately and never
+        counted as ready evidence.
+        """
+        docs = db.query(UnstructuredDocument).all()
         indexed_doc_ids = {c[0] for c in db.query(DocumentChunk.document_id).distinct().all()}
         total_chunks = db.query(DocumentChunk).count()
         distinct_tickers = [t[0] for t in db.query(DocumentChunk.ticker).distinct().all() if t[0]]
 
+        eligible_ids = []
+        quarantined = 0
+        sample = 0
+        for doc in docs:
+            meta = parse_metadata(doc.metadata_json)
+            status = str(meta.get("verification_status", "")).upper()
+            if status.startswith("QUARANTINED"):
+                quarantined += 1
+            elif status == "SAMPLE":
+                sample += 1
+            else:
+                eligible_ids.append(doc.id)
+
+        indexed_eligible = [doc_id for doc_id in eligible_ids if doc_id in indexed_doc_ids]
+        unindexed_eligible = [doc_id for doc_id in eligible_ids if doc_id not in indexed_doc_ids]
+        if total_chunks == 0 or not indexed_eligible:
+            status = "EMPTY"
+        elif unindexed_eligible:
+            status = "DEGRADED"
+        else:
+            status = "READY"
+
         return {
-            "status": "READY",
+            "status": status,
             "embedding_model": EMBEDDING_MODEL_NAME,
             "vector_dimension": VECTOR_DIMENSION,
-            "total_documents_count": total_docs,
-            "indexed_documents_count": len(indexed_doc_ids),
+            "total_documents_count": len(docs),
+            "eligible_documents_count": len(eligible_ids),
+            "indexed_documents_count": len(indexed_eligible),
+            "unindexed_document_ids": unindexed_eligible,
+            "quarantined_documents_count": quarantined,
+            "sample_documents_count": sample,
             "total_chunks_stored": total_chunks,
             "indexed_tickers": sorted(list(set(distinct_tickers))),
             "persistence_type": "SQLite Persistent Vector Storage (document_chunks)"

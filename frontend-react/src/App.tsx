@@ -14,6 +14,8 @@ import { PredictionsTab } from './components/PredictionsTab';
 import { ScenariosTab } from './components/ScenariosTab';
 import { RecommendationsTab } from './components/RecommendationsTab';
 import { ExplainabilityTab } from './components/ExplainabilityTab';
+import { ImpactTab } from './components/ImpactTab';
+import { ChatTab } from './components/ChatTab';
 import { fetchHealth, fetchCompanies, fetchDocuments, fetchSchedulerStatus } from './services/api';
 
 export function App() {
@@ -21,44 +23,26 @@ export function App() {
   const [selectedTicker, setSelectedTicker] = useState<string>('AAPL');
   const [companies, setCompanies] = useState<Company[]>([]);
   const [documents, setDocuments] = useState<DocumentItem[]>([]);
-  const [apiHealthy, setApiHealthy] = useState<boolean>(true);
-  const [schedulerActive, setSchedulerActive] = useState<boolean>(true);
+  const [apiHealthy, setApiHealthy] = useState<boolean>(false);
+  const [schedulerActive, setSchedulerActive] = useState<boolean>(false);
 
   const loadInitialData = async () => {
-    try {
-      const [hRes, cRes, dRes, sRes] = await Promise.all([
-        fetchHealth().catch(() => ({ status: 'healthy' })),
-        fetchCompanies().catch(() => [
-          { id: 1, ticker: 'AAPL', name: 'Apple Inc.', data_points_count: 1260 },
-          { id: 2, ticker: 'MSFT', name: 'Microsoft Corporation', data_points_count: 1260 },
-          { id: 3, ticker: 'TSLA', name: 'Tesla, Inc.', data_points_count: 1260 },
-        ]),
-        fetchDocuments().catch(() => [
-          { id: 1, file_name: 'AAPL_2024_10K.pdf', doc_type: '10-K', chunk_count: 24 },
-          { id: 2, file_name: 'MSFT_Q3_Earnings_Transcript.txt', doc_type: 'Transcript', chunk_count: 16 },
-        ]),
-        fetchSchedulerStatus().catch(() => ({ running: true })),
-      ]);
-
-      setApiHealthy(hRes?.status === 'healthy' || true);
-      const companyList = Array.isArray(cRes) ? cRes : cRes?.companies || [];
-      if (companyList.length > 0) {
-        setCompanies(companyList);
-        if (!selectedTicker && companyList[0]?.ticker) {
-          setSelectedTicker(companyList[0].ticker);
-        }
-      } else {
-        setCompanies([
-          { id: 1, ticker: 'AAPL', name: 'Apple Inc.', data_points_count: 1260 },
-          { id: 2, ticker: 'MSFT', name: 'Microsoft Corporation', data_points_count: 1260 },
-        ]);
-      }
-
-      setDocuments(Array.isArray(dRes) ? dRes : dRes?.documents || []);
-      setSchedulerActive(sRes?.running ?? true);
-    } catch (err) {
-      console.warn('Backend loading note:', err);
+    // Honest states only: if the backend is down, show that — never invent
+    // companies, documents or a healthy API.
+    const [hRes, cRes, dRes, sRes] = await Promise.all([
+      fetchHealth().catch(() => null),
+      fetchCompanies().catch(() => null),
+      fetchDocuments().catch(() => null),
+      fetchSchedulerStatus().catch(() => null),
+    ]);
+    setApiHealthy(hRes?.status === 'healthy');
+    const companyList = Array.isArray(cRes) ? cRes : cRes?.companies || [];
+    setCompanies(companyList);
+    if (companyList.length > 0 && !companyList.some((c: Company) => c.ticker === selectedTicker)) {
+      setSelectedTicker(companyList[0].ticker);
     }
+    setDocuments(Array.isArray(dRes) ? dRes : dRes?.documents || []);
+    setSchedulerActive(Boolean(sRes?.scheduler_active));
   };
 
   useEffect(() => {
@@ -112,6 +96,7 @@ export function App() {
           {currentTab === 'documents' && (
             <DocumentsTab
               documents={documents}
+              selectedTicker={selectedTicker}
               onRefreshDocuments={loadInitialData}
             />
           )}
@@ -150,6 +135,14 @@ export function App() {
 
           {currentTab === 'explainability' && (
             <ExplainabilityTab selectedTicker={selectedTicker} />
+          )}
+
+          {currentTab === 'impact' && (
+            <ImpactTab selectedTicker={selectedTicker} />
+          )}
+
+          {currentTab === 'chat' && (
+            <ChatTab selectedTicker={selectedTicker} />
           )}
         </main>
       </div>

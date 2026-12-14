@@ -13,7 +13,9 @@ import {
   GitBranch,
   Lightbulb,
   HelpCircle,
-  Activity
+  Activity,
+  Zap,
+  MessageSquare
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -67,6 +69,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, apiHe
       title: 'Multi-Agent',
       items: [
         { id: 'orchestration' as TabId, label: 'Multi-Agent Hub', fr: 'FR-015–023', icon: Bot },
+        { id: 'impact' as TabId, label: 'Impact Assessment', fr: 'FR-024–027', icon: Zap },
+        { id: 'chat' as TabId, label: 'Multilingual Chat', fr: 'FR-045–047', icon: MessageSquare },
       ],
     },
     {
