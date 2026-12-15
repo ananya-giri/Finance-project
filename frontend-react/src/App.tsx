@@ -17,6 +17,7 @@ import { ExplainabilityTab } from './components/ExplainabilityTab';
 import { ImpactTab } from './components/ImpactTab';
 import { ChatTab } from './components/ChatTab';
 import { PortfolioTab } from './components/PortfolioTab';
+import { EvidenceAgentsTab } from './components/EvidenceAgentsTab';
 import { fetchHealth, fetchCompanies, fetchDocuments, fetchSchedulerStatus } from './services/api';
 
 export function App() {
@@ -144,6 +145,10 @@ export function App() {
 
           {currentTab === 'chat' && (
             <ChatTab selectedTicker={selectedTicker} />
+          )}
+
+          {currentTab === 'evidence-agents' && (
+            <EvidenceAgentsTab selectedTicker={selectedTicker} />
           )}
 
           {currentTab === 'portfolio' && (

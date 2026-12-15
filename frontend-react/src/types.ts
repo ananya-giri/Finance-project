@@ -13,7 +13,8 @@ export type TabId =
   | 'explainability'
   | 'impact'
   | 'chat'
-  | 'portfolio';
+  | 'portfolio'
+  | 'evidence-agents';
 
 export interface Company {
   id: number;

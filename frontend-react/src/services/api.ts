@@ -152,3 +152,8 @@ export const compareCompanies = async (tickers: string) =>
   (await api.get(`/api/compare?tickers=${encodeURIComponent(tickers)}`)).data;
 export const fetchReport = async (ticker: string) =>
   (await api.get(`/api/reports/${ticker}`)).data;
+
+export const runEvidenceAgents = async (ticker: string, query?: string) =>
+  (await api.post(`/api/agents/evidence-weighted/${ticker}`, { query })).data;
+export const fetchDataIntegrationStatus = async () =>
+  (await api.get('/api/data-integration/status')).data;
