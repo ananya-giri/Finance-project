@@ -71,6 +71,31 @@ import json
 
 router = APIRouter(prefix="/api", tags=["financial-engine"])
 
+@router.get("/ready")
+def readiness_check(db: Session = Depends(get_db)):
+    """Roadmap Phase 6 readiness: report degraded components honestly."""
+    from sqlalchemy import text
+    from backend.app.config import BASE_DIR, SCHEDULER_ENABLED
+    from backend.app.services.data_integration import connector_status
+    from backend.app.services.phase3_inference import phase3_model_status
+    try:
+        db.execute(text("SELECT 1"))
+        database = "ok"
+    except Exception as exc:
+        database = f"unavailable: {exc}"
+    phase3 = phase3_model_status()
+    frontend_dist = BASE_DIR / "frontend-react" / "dist" / "index.html"
+    components = {
+        "database": database,
+        "phase3_candidate_models": phase3.get("status"),
+        "data_connectors": connector_status(),
+        "frontend_build": "present" if frontend_dist.exists() else "missing",
+        "scheduler_enabled": SCHEDULER_ENABLED,
+    }
+    ready = database == "ok"
+    return {"status": "ready" if ready else "not_ready", "components": components}
+
+
 @router.get("/health")
 def health_check():
     """Liveness probe with the platform capability list."""

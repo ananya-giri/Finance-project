@@ -68,7 +68,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, apiHe
     {
       title: 'Multi-Agent',
       items: [
-        { id: 'orchestration' as TabId, label: 'Multi-Agent Hub', icon: Bot },
+        { id: 'evidence-agents' as TabId, label: 'Evidence Agents', icon: Bot },
+        { id: 'orchestration' as TabId, label: 'Legacy Multi-Agent Hub', icon: Bot },
         { id: 'impact' as TabId, label: 'Impact Assessment', icon: Zap },
         { id: 'chat' as TabId, label: 'Multilingual Chat', icon: MessageSquare },
         { id: 'portfolio' as TabId, label: 'Portfolio & Reports', icon: Briefcase },

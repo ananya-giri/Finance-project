@@ -1,0 +1,12 @@
+# Roadmap Phase 2 model-training environment.
+# These versions match the verified local training run on 2026-12-15.
+pandas==2.2.3
+numpy==1.26.4
+openpyxl==3.1.5
+scikit-learn==1.9.1
+xgboost==3.4.1
+lightgbm==4.7.0
+catboost==1.2.10
+shap==0.54.1
+matplotlib==3.11.2
+joblib
