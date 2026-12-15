@@ -41,6 +41,7 @@ class ExplainabilityAgent(BaseAgent):
         recom_data = context.get_shared("recommendation", {})
 
         stance = recom_data.get("strategic_stance", "HOLD")
+        abstained = bool(recom_data.get("abstained")) or stance == "INSUFFICIENT_EVIDENCE"
         conviction = recom_data.get("conviction_index")
         components = recom_data.get("component_scores", {})
         weights = {
@@ -50,6 +51,8 @@ class ExplainabilityAgent(BaseAgent):
             "macroeconomic_climate": 0.15,
             "geopolitical_safety": 0.15,
         }
+        present_weight = sum(w for k, w in weights.items() if components.get(k) is not None)
+        norm_factor = (1.0 / present_weight) if (0 < present_weight < 1.0 - 1e-6) else 1.0
         labels = {
             "financial_performance": "Historical Financial Performance",
             "industry_competitiveness": "Industry Dynamics & Competitive Moat",
@@ -60,14 +63,15 @@ class ExplainabilityAgent(BaseAgent):
         factor_attribution = []
         total_contribution = 0.0
         for key, weight in weights.items():
+            eff_weight = weight * norm_factor
             score = components.get(key)
-            contribution = round(score * weight, 2) if score is not None else None
+            contribution = round(score * eff_weight, 2) if score is not None else None
             if contribution is not None:
                 total_contribution += contribution
             factor_attribution.append({
                 "factor_name": labels[key],
                 "component": key,
-                "weight_pct": weight * 100,
+                "weight_pct": round(eff_weight * 100, 1),
                 "score": score,
                 "contribution_pts": contribution,
                 "directional_influence": (
@@ -79,10 +83,10 @@ class ExplainabilityAgent(BaseAgent):
                 "impact_summary": (
                     f"Score unavailable; excluded from attribution."
                     if score is None else
-                    f"Score {score:.1f}/100 x {weight:.0%} weight = "
+                    f"Score {score:.1f}/100 x {eff_weight:.0%} weight = "
                     f"{contribution:+.1f} pts of conviction."
                 ),
-                "sensitivity_per_10pts": round(weight * 10, 2),
+                "sensitivity_per_10pts": round(eff_weight * 10, 2),
             })
         factor_attribution.sort(
             key=lambda f: f["contribution_pts"] if f["contribution_pts"] is not None else -1,
@@ -90,14 +94,14 @@ class ExplainabilityAgent(BaseAgent):
         )
         faithfulness_gap = (
             round(abs(total_contribution - conviction), 3)
-            if conviction is not None else None
+            if (conviction is not None and not abstained and present_weight > 0) else None
         )
 
         # Computed counterfactuals from stance thresholds.
         thresholds = [(80.0, "STRONG_BUY"), (68.0, "BUY"), (52.0, "HOLD"),
                       (40.0, "REDUCE"), (0.0, "RISK_OFF")]
         counterfactual_triggers = []
-        if conviction is not None:
+        if conviction is not None and not abstained:
             above = [(thr, name) for thr, name in thresholds if thr > conviction]
             below = [(thr, name) for thr, name in thresholds if thr <= conviction]
             targets = []
@@ -201,18 +205,25 @@ class ExplainabilityAgent(BaseAgent):
             "evidentiary_sources": evidentiary_sources,
         }
         context.set_shared("explainability", data_payload)
+        upstream_present = sum(
+            1 for k in (
+                "financial_analysis", "economic_intelligence",
+                "geopolitical_risk", "industry_intelligence",
+                "forecasting", "recommendation",
+            )
+            if context.get_shared(k)
+        )
+        completeness = round(upstream_present / 6.0, 4)
+        quality = round(0.45 + 0.50 * completeness, 4) if recom_data else 0.0
         return AgentResult(
             agent_id=self.agent_id,
             agent_name=self.name,
-            status="COMPLETED",
-            confidence_score=evidence_confidence(
-                sum(1 for k in ("financial_analysis", "economic_intelligence",
-                                "geopolitical_risk", "industry_intelligence",
-                                "forecasting", "recommendation")
-                    if context.get_shared(k)),
-                6,
-            ),
-            confidence_basis="upstream agent outputs available for attribution",
+            status="INCOMPLETE" if upstream_present < 3 else "COMPLETED",
+            confidence_score=evidence_confidence(upstream_present, 6),
+            evidence_quality=quality,
+            data_completeness=completeness,
+            data_freshness=(recom_data.get("freshness_details") or {}).get("timestamp"),
+            confidence_basis=f"{upstream_present}/6 upstream agent outputs available for attribution",
             summary=summary_text,
             data=data_payload,
             key_insights=insights,

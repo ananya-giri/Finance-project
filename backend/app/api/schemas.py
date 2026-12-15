@@ -567,6 +567,8 @@ class OrchestrationRunResponse(BaseModel):
     executive_summary: str
     agent_findings: Dict[str, Any]
     consensus: Optional[Dict[str, Any]] = None
+    telemetry: Optional[Dict[str, Any]] = None
+    abstained: Optional[bool] = None
     phase1_parallel_ms: Optional[int] = None
     inter_agent_messages: List[Dict[str, Any]]
     orchestrator_metadata: Dict[str, Any]

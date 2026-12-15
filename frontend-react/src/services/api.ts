@@ -155,5 +155,7 @@ export const fetchReport = async (ticker: string) =>
 
 export const runEvidenceAgents = async (ticker: string, query?: string) =>
   (await api.post(`/api/agents/evidence-weighted/${ticker}`, { query })).data;
+export const fetchAgentTelemetry = async () =>
+  (await api.get('/api/agents/telemetry')).data;
 export const fetchDataIntegrationStatus = async () =>
   (await api.get('/api/data-integration/status')).data;

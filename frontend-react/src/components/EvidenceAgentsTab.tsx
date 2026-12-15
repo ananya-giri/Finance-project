@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { AlertTriangle, CheckCircle2, ExternalLink, Loader2, Play, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Clock, ExternalLink, Loader2, Play, ShieldCheck } from 'lucide-react';
 import { runEvidenceAgents } from '../services/api';
 
 interface EvidenceAgent {
@@ -10,6 +10,7 @@ interface EvidenceAgent {
   data_completeness: number;
   prediction_uncertainty: number | null;
   data_freshness: string | null;
+  execution_time_ms?: number;
   source_references: Array<{ source?: string; source_url?: string; retrieved_at?: string }>;
   limitations: string[];
   error: string | null;
@@ -24,10 +25,34 @@ interface EvidenceRun {
   agents: EvidenceAgent[];
   recommendation: EvidenceAgent;
   validation_errors: Record<string, string[]>;
+  telemetry?: {
+    total_execution_ms: number;
+    parallel_stage_ms: number;
+    success_rate: number;
+    usable_rate: number;
+    schema_validity?: { validity_rate: number; valid_count: number; total_count: number };
+    evidence_quality?: { mean_all: number; mean_usable: number };
+    data_completeness?: { mean_all: number };
+    freshness?: { mean_score: number; stale_agents: string[] };
+  };
 }
 
 const label = (value: string) => value.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-const pct = (value: number | null) => value === null ? 'Not quantified' : `${Math.round(value * 100)}%`;
+const pct = (value: number | null | undefined) =>
+  value === null || value === undefined ? 'Not quantified' : `${Math.round(value * 100)}%`;
+
+const statusBadgeClass = (status: string) => {
+  switch (status) {
+    case 'ok':
+      return 'bg-emerald-50 text-emerald-700';
+    case 'incomplete':
+      return 'bg-sky-50 text-sky-700';
+    case 'failed':
+      return 'bg-rose-50 text-rose-700';
+    default:
+      return 'bg-amber-50 text-amber-700';
+  }
+};
 
 function MetricBar({ title, value }: { title: string; value: number }) {
   return (
@@ -61,8 +86,13 @@ export const EvidenceAgentsTab: React.FC<{ selectedTicker: string }> = ({ select
     }
   };
 
-  const stance = run?.recommendation?.results?.stance;
+  const recResults = run?.recommendation?.results || {};
+  const stance = recResults.stance;
   const abstained = stance === 'INSUFFICIENT_EVIDENCE';
+  const eqComp = recResults.equal_weight_comparison;
+  const disagreement = recResults.disagreement_metrics;
+  const abstentionReasons: string[] = recResults.abstention_reasons || [];
+  const telemetry = run?.telemetry;
 
   return (
     <div className="max-w-7xl mx-auto px-6 py-8 space-y-6">
@@ -74,7 +104,8 @@ export const EvidenceAgentsTab: React.FC<{ selectedTicker: string }> = ({ select
             </h2>
             <p className="text-sm text-slate-500 mt-1 max-w-3xl">
               Nine agents report signal, evidence quality, completeness, uncertainty, freshness,
-              provenance and limitations separately. The recommendation abstains when evidence is insufficient.
+              provenance and execution telemetry separately. The supervisor abstains with
+              INSUFFICIENT_EVIDENCE when inputs are missing, stale, or conflicting.
             </p>
           </div>
           <span className="text-xs font-bold px-3 py-1.5 rounded-full bg-indigo-50 text-indigo-700">{selectedTicker}</span>
@@ -109,60 +140,107 @@ export const EvidenceAgentsTab: React.FC<{ selectedTicker: string }> = ({ select
         <>
           <section className={`rounded-3xl border p-6 ${abstained ? 'bg-amber-50 border-amber-200' : 'bg-emerald-50 border-emerald-200'}`}>
             <div className="flex flex-wrap justify-between gap-4">
-              <div>
+              <div className="space-y-2 max-w-3xl">
                 <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Recommendation consensus</p>
-                <h3 className="text-3xl font-black text-slate-800 mt-1">{label(String(stance || 'Unavailable'))}</h3>
-                <p className="text-sm text-slate-600 mt-2">
+                <h3 className="text-3xl font-black text-slate-800">{label(String(stance || 'Unavailable'))}</h3>
+                <p className="text-sm text-slate-600">
                   {abstained
-                    ? 'FinIntel is abstaining because directional evidence is insufficient. This is a valid result, not a hidden BUY/HOLD.'
+                    ? 'FinIntel is abstaining because directional evidence is insufficient, stale, or strongly conflicting.'
                     : 'Evidence-weighted signal only. This is decision support, not investment advice.'}
                 </p>
+                {abstained && abstentionReasons.length > 0 && (
+                  <ul className="text-xs text-amber-800 space-y-1 list-disc pl-4">
+                    {abstentionReasons.map((reason) => <li key={reason}>{reason}</li>)}
+                  </ul>
+                )}
               </div>
-              <div className="text-right text-xs text-slate-500">
-                <p>Run {run.run_id}</p>
-                <p>Status {run.status} · {(run.execution_ms / 1000).toFixed(1)}s</p>
+              <div className="text-right text-xs text-slate-600 space-y-1">
+                <p className="font-semibold">Run {run.run_id}</p>
+                <p>Status {run.status} · {(run.execution_ms / 1000).toFixed(2)}s</p>
                 <p>Schema validation {Object.keys(run.validation_errors || {}).length ? 'errors found' : 'passed'}</p>
+                {telemetry && (
+                  <>
+                    <p>Success rate {pct(telemetry.success_rate)} · Schema valid {pct(telemetry.schema_validity?.validity_rate)}</p>
+                    <p>Mean quality {pct(telemetry.evidence_quality?.mean_all)} · Completeness {pct(telemetry.data_completeness?.mean_all)}</p>
+                  </>
+                )}
               </div>
             </div>
+
+            {(eqComp || disagreement) && (
+              <div className="mt-4 pt-4 border-t border-slate-200/70 grid md:grid-cols-3 gap-4 text-xs text-slate-700">
+                <div>
+                  <span className="text-slate-500 font-semibold">Evidence-Weighted Signal</span>
+                  <p className="font-bold">{eqComp?.evidence_weighted_signal != null ? eqComp.evidence_weighted_signal.toFixed(3) : 'Abstained'}</p>
+                </div>
+                <div>
+                  <span className="text-slate-500 font-semibold">Equal-Weight Baseline</span>
+                  <p className="font-bold">{eqComp?.equal_weight_signal != null ? eqComp.equal_weight_signal.toFixed(3) : 'N/A'}</p>
+                </div>
+                <div>
+                  <span className="text-slate-500 font-semibold">Disagreement ({disagreement?.severity || 'none'})</span>
+                  <p className="font-bold">
+                    score {disagreement?.disagreement_score != null ? disagreement.disagreement_score.toFixed(2) : '0.00'} ·
+                    std {disagreement?.weighted_std != null ? disagreement.weighted_std.toFixed(2) : '0.00'}
+                  </p>
+                </div>
+              </div>
+            )}
           </section>
 
           <section className="grid md:grid-cols-2 xl:grid-cols-3 gap-4">
-            {run.agents.map((agent) => (
-              <article key={agent.agent} className="clay-card p-5 space-y-4">
-                <div className="flex items-start justify-between gap-3">
-                  <h3 className="font-black text-slate-800">{label(agent.agent)}</h3>
-                  <span className={`text-[11px] font-bold px-2 py-1 rounded-full ${agent.status === 'ok' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
-                    {label(agent.status)}
-                  </span>
-                </div>
-                <div className="grid grid-cols-2 gap-3 text-xs">
-                  <div><span className="text-slate-400 font-semibold">Signal</span><p className="font-bold text-slate-700">{agent.signal === null ? 'Not directional' : agent.signal.toFixed(2)}</p></div>
-                  <div><span className="text-slate-400 font-semibold">Uncertainty</span><p className="font-bold text-slate-700">{pct(agent.prediction_uncertainty)}</p></div>
-                  <div className="col-span-2"><span className="text-slate-400 font-semibold">Freshness</span><p className="font-bold text-slate-700">{agent.data_freshness || 'Not available'}</p></div>
-                </div>
-                <MetricBar title="Evidence quality" value={agent.evidence_quality} />
-                <MetricBar title="Data completeness" value={agent.data_completeness} />
-                {agent.error && <p className="text-xs text-rose-600 break-words">{agent.error}</p>}
-                {!!agent.limitations?.length && (
-                  <ul className="text-xs text-slate-500 space-y-1 list-disc pl-4">
-                    {agent.limitations.map((item) => <li key={item}>{item}</li>)}
-                  </ul>
-                )}
-                {!!agent.source_references?.length && (
-                  <div className="space-y-1">
-                    {agent.source_references.slice(0, 3).map((source, index) => (
-                      source.source_url ? (
-                        <a key={`${source.source_url}-${index}`} href={source.source_url} target="_blank" rel="noreferrer"
-                           className="flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:underline">
-                          {source.source || 'Source'} <ExternalLink className="w-3 h-3" />
-                        </a>
-                      ) : <p key={index} className="text-xs text-slate-500">{source.source}</p>
-                    ))}
+            {run.agents.map((agent) => {
+              const fDetails = agent.results?.freshness_details;
+              return (
+                <article key={agent.agent} className="clay-card p-5 space-y-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <h3 className="font-black text-slate-800">{label(agent.agent)}</h3>
+                      {agent.execution_time_ms !== undefined && (
+                        <span className="inline-flex items-center gap-1 text-[10px] text-slate-400">
+                          <Clock className="w-3 h-3" /> {agent.execution_time_ms}ms
+                        </span>
+                      )}
+                    </div>
+                    <span className={`text-[11px] font-bold px-2 py-1 rounded-full ${statusBadgeClass(agent.status)}`}>
+                      {label(agent.status)}
+                    </span>
                   </div>
-                )}
-                {agent.status === 'ok' && <p className="text-[11px] text-emerald-600 flex items-center gap-1"><CheckCircle2 className="w-3 h-3" /> Evidence returned by backend</p>}
-              </article>
-            ))}
+                  <div className="grid grid-cols-2 gap-3 text-xs">
+                    <div><span className="text-slate-400 font-semibold">Signal</span><p className="font-bold text-slate-700">{agent.signal === null ? 'Not directional' : agent.signal.toFixed(2)}</p></div>
+                    <div><span className="text-slate-400 font-semibold">Uncertainty</span><p className="font-bold text-slate-700">{pct(agent.prediction_uncertainty)}</p></div>
+                    <div className="col-span-2">
+                      <span className="text-slate-400 font-semibold">Freshness</span>
+                      <p className="font-bold text-slate-700">
+                        {agent.data_freshness || 'Not available'}
+                        {fDetails?.status ? ` (${label(fDetails.status)}${fDetails.age_days != null ? ` · ${Math.round(fDetails.age_days)}d` : ''})` : ''}
+                      </p>
+                    </div>
+                  </div>
+                  <MetricBar title="Evidence quality" value={agent.evidence_quality} />
+                  <MetricBar title="Data completeness" value={agent.data_completeness} />
+                  {agent.error && <p className="text-xs text-rose-600 break-words">{agent.error}</p>}
+                  {!!agent.limitations?.length && (
+                    <ul className="text-xs text-slate-500 space-y-1 list-disc pl-4">
+                      {agent.limitations.map((item) => <li key={item}>{item}</li>)}
+                    </ul>
+                  )}
+                  {!!agent.source_references?.length && (
+                    <div className="space-y-1">
+                      {agent.source_references.slice(0, 3).map((source, index) => (
+                        source.source_url ? (
+                          <a key={`${source.source_url}-${index}`} href={source.source_url} target="_blank" rel="noreferrer"
+                             className="flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:underline">
+                            {source.source || 'Source'} <ExternalLink className="w-3 h-3" />
+                          </a>
+                        ) : <p key={index} className="text-xs text-slate-500">{source.source}</p>
+                      ))}
+                    </div>
+                  )}
+                  {agent.status === 'ok' && <p className="text-[11px] text-emerald-600 flex items-center gap-1"><CheckCircle2 className="w-3 h-3" /> Evidence returned by backend</p>}
+                </article>
+              );
+            })}
           </section>
         </>
       )}

@@ -132,6 +132,12 @@ export const OrchestrationTab: React.FC<OrchestrationTabProps> = ({ selectedTick
                   {finding.status} · confidence {(finding.confidence_score * 100).toFixed(0)}% ·{' '}
                   {finding.execution_time_ms}ms
                 </p>
+                {(finding.evidence_quality !== undefined || finding.data_completeness !== undefined) && (
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Quality {((finding.evidence_quality ?? 0) * 100).toFixed(0)}% · Completeness {((finding.data_completeness ?? 0) * 100).toFixed(0)}%
+                    {finding.data_freshness ? ` · Freshness ${finding.data_freshness}` : ''}
+                  </p>
+                )}
                 {finding.confidence_basis && (
                   <p className="text-[11px] text-slate-500 mt-1">{finding.confidence_basis}</p>
                 )}

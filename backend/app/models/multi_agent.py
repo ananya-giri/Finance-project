@@ -1,23 +1,30 @@
 from datetime import datetime
 # pyrefly: ignore[missing-import]
-from sqlalchemy import Column, Integer, String, Float, Text, DateTime
+from sqlalchemy import Column, Integer, String, Float, Text, DateTime, Boolean
 from backend.app.database import Base
 
 class OrchestrationRun(Base):
     """
     Multi-Agent Orchestration Run Record.
-    Stores the full execution trace, consensus stance, and synthesized multi-agent dossier.
+    Stores the full execution trace, consensus stance, telemetry, and synthesized multi-agent dossier.
     """
     __tablename__ = "orchestration_runs"
 
     id = Column(Integer, primary_key=True, index=True)
     run_id = Column(String(64), unique=True, index=True, nullable=False)
     ticker = Column(String(20), index=True, nullable=False)
-    status = Column(String(30), nullable=False, default="COMPLETED") # PENDING, RUNNING, COMPLETED, FAILED
+    status = Column(String(30), nullable=False, default="COMPLETED") # PENDING, RUNNING, COMPLETED, PARTIAL, FAILED
+    run_mode = Column(String(40), nullable=True, default="orchestrator_v2")
 
-    # Synthesized Stance: STRONG_BUY, BUY, HOLD, REDUCE, RISK_OFF
+    # Synthesized Stance: STRONG_BUY, BUY, HOLD, REDUCE, RISK_OFF, INSUFFICIENT_EVIDENCE
     consensus_stance = Column(String(30), nullable=False, default="HOLD")
     confidence_score = Column(Float, nullable=False, default=0.85)
+    success_rate = Column(Float, nullable=True)
+    schema_validity_rate = Column(Float, nullable=True)
+    mean_evidence_quality = Column(Float, nullable=True)
+    mean_completeness = Column(Float, nullable=True)
+    disagreement_score = Column(Float, nullable=True)
+    abstained = Column(Boolean, nullable=True, default=False)
 
     executive_summary = Column(Text, nullable=False)
     full_dossier_json = Column(Text, nullable=False) # Complete JSON serialization of all agent outputs
@@ -30,26 +37,22 @@ class OrchestrationRun(Base):
 class AgentExecutionTrace(Base):
     """
     Granular execution trace for individual specialized agents.
-    Tracks execution status, timing, parameters, confidence, and output payload.
+    Tracks execution status, timing, parameters, confidence, quality, completeness, schema validity, and output payload.
     """
     __tablename__ = "agent_execution_traces"
 
     id = Column(Integer, primary_key=True, index=True)
     run_id = Column(String(64), index=True, nullable=False)
 
-    # FINANCIAL_ANALYSIS
-    # ECONOMIC_INTELLIGENCE
-    # GEOPOLITICAL_RISK
-    # INDUSTRY_INTELLIGENCE
-    # FORECASTING
-    # RECOMMENDATION
-    # EXPLAINABILITY
-    # ORCHESTRATOR
     agent_id = Column(String(50), nullable=False, index=True)
     agent_name = Column(String(100), nullable=False)
 
-    status = Column(String(30), nullable=False, default="COMPLETED") # RUNNING, COMPLETED, FAILED
+    status = Column(String(30), nullable=False, default="COMPLETED") # COMPLETED, INCOMPLETE, UNAVAILABLE, FAILED, INSUFFICIENT_EVIDENCE
     confidence_score = Column(Float, nullable=False, default=0.85)
+    evidence_quality = Column(Float, nullable=True)
+    data_completeness = Column(Float, nullable=True)
+    data_freshness = Column(String(64), nullable=True)
+    schema_valid = Column(Boolean, nullable=True, default=True)
     execution_time_ms = Column(Integer, nullable=False, default=0)
 
     input_context_json = Column(Text, nullable=True)

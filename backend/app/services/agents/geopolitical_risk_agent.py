@@ -2,6 +2,7 @@ import json
 import logging
 from typing import Dict, Any, List, Optional
 from backend.app.services.agents.base_agent import BaseAgent, AgentContext, AgentResult, evidence_confidence
+from backend.app.services.decision_engine import assess_freshness, combine_freshness
 from backend.app.models.market_intelligence import MarketIntelligenceEvent
 from backend.app.models.company import Company
 
@@ -31,7 +32,7 @@ class GeopoliticalRiskAgent(BaseAgent):
         db = context.db
 
         company = db.query(Company).filter(Company.ticker == ticker).first()
-        company_sector = (company.sector or "Technology").lower()
+        company_sector = ((company.sector if company else None) or "Technology").lower()
         company_name = company.name if company else ticker
 
         # Real events only: sample seed events never drive the risk index.
@@ -153,18 +154,43 @@ class GeopoliticalRiskAgent(BaseAgent):
 
         context.set_shared("geopolitical_risk", data_payload)
 
+        real_count = sum(1 for e in relevant_events if e.source != "SAMPLE_SEED")
+        freshness_list = [
+            assess_freshness(e.event_date, category="default")
+            for e in relevant_events
+            if e.event_date is not None
+        ]
+        freshness_info = combine_freshness(freshness_list, category="default")
+        data_completeness = round(min(1.0, len(relevant_events) / 4.0) if events else 0.0, 4)
+        base_q = 0.45 if not relevant_events else 0.90
+        evidence_quality = round(base_q * (0.45 + 0.55 * freshness_info["score"]) if events else 0.0, 4)
+        agent_status = "INCOMPLETE" if not events else "COMPLETED"
+        directional_signal = max(-1.0, min(1.0, (50.0 - gri) / 50.0)) if events else None
+        limitations = []
+        if not events:
+            limitations.append("Zero non-seed market intelligence events in database.")
+        elif freshness_info.get("stale"):
+            limitations.append(f"Geopolitical events are aging/stale (max age {freshness_info.get('age_days')} days).")
+        data_payload["freshness_details"] = freshness_info
+
         return AgentResult(
             agent_id=self.agent_id,
             agent_name=self.name,
-            status="COMPLETED",
+            status=agent_status,
             confidence_score=evidence_confidence(
-                sum(1 for e in relevant_events if e.source != "SAMPLE_SEED"),
+                real_count,
                 max(1, len(relevant_events)),
-                quality=0.6 if not relevant_events else 1.0,
+                quality=evidence_quality if events else 0.3,
             ),
+            evidence_quality=evidence_quality,
+            data_completeness=data_completeness,
+            data_freshness=freshness_info.get("timestamp"),
+            freshness_details=freshness_info,
+            signal=directional_signal,
+            limitations=limitations,
             confidence_basis=(
-                f"{sum(1 for e in relevant_events if e.source != 'SAMPLE_SEED')} real of "
-                f"{len(relevant_events)} relevant events (sample excluded from evidence)"
+                f"{real_count} real of {len(relevant_events)} relevant events "
+                f"(sample excluded; freshness {freshness_info['status']})"
             ),
             summary=summary_text,
             data=data_payload,
