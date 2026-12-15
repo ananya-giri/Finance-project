@@ -34,6 +34,21 @@ SEC_CONCEPTS = {
     "Liabilities": ["Liabilities"],
     "Equity": ["StockholdersEquity"],
     "OperatingCashFlow": ["NetCashProvidedByUsedInOperatingActivities"],
+    "CostOfRevenue": ["CostOfRevenue", "CostOfGoodsAndServicesSold"],
+    "OperatingExpenses": ["OperatingExpenses"],
+    "SellingGeneralAdministrative": ["SellingGeneralAndAdministrativeExpense"],
+    "ResearchDevelopment": ["ResearchAndDevelopmentExpense"],
+    "NonOperatingIncome": ["NonoperatingIncomeExpense"],
+    "InterestExpense": ["InterestExpense"],
+    "PretaxIncome": ["IncomeBeforeTaxExpenseBenefit"],
+    "IncomeTax": ["IncomeTaxExpenseBenefit"],
+    "ContinuingOperations": ["IncomeLossFromContinuingOperations"],
+    "CurrentAssets": ["AssetsCurrent"],
+    "NoncurrentAssets": ["AssetsNoncurrent"],
+    "CurrentLiabilities": ["LiabilitiesCurrent"],
+    "NoncurrentLiabilities": ["LiabilitiesNoncurrent"],
+    "InvestingCashFlow": ["NetCashProvidedByUsedInInvestingActivities"],
+    "DividendsPaid": ["PaymentsOfDividendsCommonStock", "PaymentsOfDividends"],
 }
 FRED_SERIES = {
     "CPIAUCSL": "Consumer Price Index for All Urban Consumers",
@@ -261,7 +276,7 @@ class GDELTConnector:
                f"?query={quote(query)}&mode=artlist&format=json"
                f"&maxrecords={max(1, min(limit, 250))}&timespan={quote(timespan)}&sort=datedesc")
         try:
-            payload = self.fetcher(url, ttl_seconds=900)
+            payload = self.fetcher(url, ttl_seconds=900, retries=1)
         except Exception as exc:
             return {"status": "unavailable", "query": query, "articles": [],
                     "reason": str(exc),
@@ -292,6 +307,8 @@ def connector_status() -> dict:
                      "method": "FRED API" if os.getenv("FRED_API_KEY") else "fredgraph CSV fallback",
                      "api_key_configured": bool(os.getenv("FRED_API_KEY"))},
             "gdelt": {"status": "configured", "auth": "none"},
+            "stooq_market_prices": {"status": "configured", "auth": "none",
+                                    "note": "Research/demo daily OHLCV; not a licensed institutional feed"},
             "yahoo_news_market": {"status": "existing", "auth": "none",
                                   "note": "Existing RSS/chart paths remain; licensed provider still required for backtesting"},
         },
@@ -303,3 +320,41 @@ def connector_status() -> dict:
             "API keys come from environment variables only",
         ],
     }
+
+
+class MarketPriceConnector:
+    """Daily OHLCV from Stooq public CSV.
+
+    This is a configured market-data source for research/demo use. It is not
+    a licensed institutional feed and must not be represented as one for
+    backtesting or redistribution.
+    """
+    def __init__(self, text_fetcher: Callable[..., str] = fetch_text):
+        self.text_fetcher = text_fetcher
+
+    def daily_prices(self, ticker: str, limit: int = 30) -> dict:
+        symbol = f"{ticker.lower()}.us"
+        url = f"https://stooq.com/q/d/l/?s={quote(symbol)}&i=d"
+        try:
+            text = self.text_fetcher(url, ttl_seconds=3600, retries=1)
+            rows = list(csv.DictReader(io.StringIO(text)))
+        except Exception as exc:
+            return {"status": "unavailable", "ticker": ticker.upper(), "prices": [],
+                    "reason": str(exc),
+                    "limitations": ["Market price provider unavailable; no fabricated prices returned"]}
+        prices = []
+        for item in rows[-limit:]:
+            try:
+                prices.append({
+                    "date": item.get("Date"), "open": float(item["Open"]),
+                    "high": float(item["High"]), "low": float(item["Low"]),
+                    "close": float(item["Close"]), "volume": float(item["Volume"]),
+                    "provenance": provenance("Stooq daily CSV (research/demo, not licensed institutional feed)",
+                                             symbol, url, ticker=ticker.upper()),
+                })
+            except Exception:
+                continue
+        prices.reverse()
+        return {"status": "ok" if prices else "unavailable", "ticker": ticker.upper(),
+                "prices": prices, "freshness": prices[0]["date"] if prices else None,
+                "limitations": ["Stooq public CSV is not a licensed institutional market-data feed"]}
