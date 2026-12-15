@@ -1159,6 +1159,68 @@ def phase2_forecast_endpoint(model: str, ticker: str, db: Session = Depends(get_
     return phase2_forecast(db, ticker, model)
 
 
+@router.get("/data-integration/status")
+def data_integration_status_endpoint():
+    from backend.app.services.data_integration import connector_status
+    return connector_status()
+
+
+@router.get("/data-integration/sec/{ticker}/submissions")
+def sec_submissions_endpoint(ticker: str, limit: int = 20):
+    from backend.app.services.data_integration import SECConnector
+    return SECConnector().submissions(ticker, limit=limit)
+
+
+@router.get("/data-integration/sec/{ticker}/company-facts")
+def sec_company_facts_endpoint(ticker: str, limit_per_concept: int = 12):
+    from backend.app.services.data_integration import SECConnector
+    return SECConnector().company_facts(ticker, limit_per_concept=limit_per_concept)
+
+
+@router.get("/data-integration/fred/{series_id}")
+def fred_endpoint(series_id: str, limit: int = 24):
+    from backend.app.services.data_integration import FREDConnector
+    return FREDConnector().observations(series_id, limit=limit)
+
+
+@router.get("/data-integration/gdelt")
+def gdelt_endpoint(query: str, limit: int = 20, timespan: str = "7d"):
+    from backend.app.services.data_integration import GDELTConnector
+    return GDELTConnector().search(query, limit=limit, timespan=timespan)
+
+
+class EvidenceAgentRequest(_BaseModel):
+    query: Optional[str] = None
+    features: Optional[dict] = None
+
+
+@router.post("/agents/evidence-weighted/{ticker}")
+def evidence_weighted_agents_endpoint(ticker: str, req: EvidenceAgentRequest):
+    """Roadmap Phase 4 evidence-weighted supervisor with abstention."""
+    from backend.app.services.evidence_agents import EvidenceSupervisor
+    return EvidenceSupervisor().run(ticker, query=req.query, features=req.features)
+
+
+class Phase3PredictionRequest(_BaseModel):
+    features: dict
+
+
+@router.get("/predictions/phase3/status")
+def phase3_status_endpoint():
+    """Phase 3 candidate model artifact status; not a production replacement."""
+    from backend.app.services.phase3_inference import phase3_model_status
+
+    return phase3_model_status()
+
+
+@router.post("/predictions/phase3/{target}")
+def phase3_prediction_endpoint(target: str, req: Phase3PredictionRequest):
+    """Predict with a versioned Phase 3 candidate artifact from feature values."""
+    from backend.app.services.phase3_inference import predict_phase3
+
+    return predict_phase3(target, req.features)
+
+
 @router.get("/explainability/ml-forecast/{ticker}")
 def explain_ml_forecast_endpoint(ticker: str, db: Session = Depends(get_db)):
     """

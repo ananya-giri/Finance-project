@@ -34,82 +34,23 @@ export const RecommendationsTab: React.FC<RecommendationsTabProps> = ({ selected
     { id: 'Capital Allocation', label: 'Capital Allocation', icon: Briefcase },
   ];
 
-  const defaultRecs = [
-    {
-      category: 'Cost Optimization',
-      title: 'Cloud Infrastructure & Vendor Consolidation',
-      priority_score: 0.94,
-      priority_level: 'HIGH',
-      description: 'Renegotiate multi-year cloud tier commitments and rationalize redundant SaaS tooling across business units.',
-      justification: 'Analysis of COGS indicates that cloud infrastructure costs grew 22% faster than gross billings, presenting $45M in immediate margin recapture with zero degradation to uptime.',
-      impact_estimate: '+$45M Annualized EBITDA',
-      timeline: '3-6 Months',
-    },
-    {
-      category: 'Investment Prioritization',
-      title: 'Accelerate Enterprise AI Co-Pilot Commercialization',
-      priority_score: 0.89,
-      priority_level: 'HIGH',
-      description: 'Reallocate 15% of legacy maintenance CapEx into high-yield enterprise agentic products with 70%+ gross margin.',
-      justification: 'Predictive analytics forecast 38% CAGR in demand metrics for enterprise AI software solutions, exceeding return on legacy product lines.',
-      impact_estimate: '+$120M Run-rate ARR',
-      timeline: '6-12 Months',
-    },
-    {
-      category: 'Risk Mitigation',
-      title: 'FX Layered Hedging for European Receivables',
-      priority_score: 0.85,
-      priority_level: 'HIGH',
-      description: 'Implement structured forward currency contracts to hedge 65% of forecasted EUR revenues against USD appreciation.',
-      justification: 'Scenario stress tests reveal a 10% EUR devaluation erodes $32M in operating cash flow without an active derivative hedge buffer.',
-      impact_estimate: 'Risk Volatility Reduction: 75%',
-      timeline: 'Immediate (30 Days)',
-    },
-    {
-      category: 'Pricing Strategies',
-      title: 'Dynamic Value-Based Tier Migration',
-      priority_score: 0.78,
-      priority_level: 'MEDIUM',
-      description: 'Transition top-tier enterprise accounts to consumption-based pricing with usage overage thresholds.',
-      justification: 'Customer usage metrics show 24% of enterprise accounts exceed provisioned workloads by over 50% without corresponding expansion monetization.',
-      impact_estimate: '+4.2% Net Margin Expansion',
-      timeline: 'Next Quarter',
-    },
-    {
-      category: 'Market Expansion',
-      title: 'Targeted Southeast Asian Enterprise Channel Partnerships',
-      priority_score: 0.73,
-      priority_level: 'MEDIUM',
-      description: 'Leverage regional distributors in Singapore and Vietnam to capture growing cloud enterprise demand.',
-      justification: 'Regional market indicators reflect 14% GDP tech investment growth with minimal current tier-1 direct competition.',
-      impact_estimate: '+$35M Addressable Pipeline',
-      timeline: '9-18 Months',
-    },
-    {
-      category: 'Capital Allocation',
-      title: 'Opportunistic Share Repurchase Program Execution',
-      priority_score: 0.68,
-      priority_level: 'LOW',
-      description: 'Deploy $500M from accumulated cash equivalents into buybacks while equity trades at a discount to DCF fair value.',
-      justification: 'High free cash flow liquidity ($31B) allows debt retirement and accretive share retirement without compromising growth investments.',
-      impact_estimate: '+1.8% EPS Accretion',
-      timeline: '12 Months',
-    },
-  ];
+  const [error, setError] = useState<string | null>(null);
 
   const handleGenerate = async () => {
     setLoading(true);
+    setError(null);
     try {
       const res = await generateRecommendations({ ticker: selectedTicker });
       setReport(res);
-    } catch {
-      setReport({ recommendations: defaultRecs });
+    } catch (err: any) {
+      setReport(null);
+      setError(err?.response?.data?.detail || err?.message || 'Recommendations request failed.');
     } finally {
       setLoading(false);
     }
   };
 
-  const activeRecs = report?.recommendations || defaultRecs;
+  const activeRecs = report?.recommendations || [];
   const filteredRecs =
     selectedCategory === 'all'
       ? activeRecs
@@ -125,7 +66,7 @@ export const RecommendationsTab: React.FC<RecommendationsTabProps> = ({ selected
           <div>
             <h2 className="text-xl font-black text-slate-800">Strategic Recommendations Engine</h2>
             <p className="text-xs text-slate-500">
-              Ranked by Priority Score (0–1.0) across 6 Pillars with Gemini LLM justifications and impact estimates.
+              Backend-generated recommendations only. No placeholder recommendations are shown when evidence is unavailable.
             </p>
           </div>
         </div>
@@ -169,6 +110,18 @@ export const RecommendationsTab: React.FC<RecommendationsTabProps> = ({ selected
         })}
       </div>
 
+      {error && (
+        <div className="clay-card p-5 text-sm font-semibold text-rose-700">
+          Could not generate recommendations: {error}
+        </div>
+      )}
+
+      {!loading && !error && activeRecs.length === 0 && (
+        <div className="clay-card p-8 text-center text-sm text-slate-500">
+          No backend recommendations generated yet for {selectedTicker}. Use Generate New Recommendations to request evidence-based output.
+        </div>
+      )}
+
       {/* Recommendations Cards Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {filteredRecs.map((rec: any, idx: number) => (
@@ -203,10 +156,10 @@ export const RecommendationsTab: React.FC<RecommendationsTabProps> = ({ selected
 
             <div className="pt-3 border-t border-slate-200/60 flex items-center justify-between text-xs">
               <span className="font-bold text-emerald-600 flex items-center gap-1">
-                <TrendingUp className="w-3.5 h-3.5" /> {rec.impact_estimate || 'High Return'}
+                <TrendingUp className="w-3.5 h-3.5" /> {rec.impact_estimate || 'Impact not quantified'}
               </span>
               <span className="text-slate-400 font-semibold flex items-center gap-1">
-                <Clock className="w-3.5 h-3.5" /> {rec.timeline || 'Q1-Q2'}
+                <Clock className="w-3.5 h-3.5" /> {rec.timeline || 'Timeline not specified'}
               </span>
             </div>
           </div>

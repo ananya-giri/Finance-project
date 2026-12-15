@@ -1,0 +1,92 @@
+feature,mean_abs_shap
+numeric__eng_revenue_growth_yoy,0.12139451203128437
+monetary__Income (Loss) from Continuing Operations,0.12047630224963032
+"monetary__Pretax Income (Loss), Adj.",0.10798860173187731
+monetary__Net Income,0.1043032078014641
+monetary__Abnormal Gains (Losses),0.10350907048865055
+numeric__eng_roa,0.10302421077326608
+monetary__missingindicator_Dividends Paid,0.08018805445652229
+monetary__Pretax Income (Loss),0.07595015779616542
+monetary__missingindicator_Research & Development,0.07558138187958938
+numeric__Interest Rate (%),0.07492551207134056
+numeric__eng_ocf_to_net_income,0.07332257888576785
+monetary__Net Income (Common),0.06637342736647568
+numeric__eng_net_income_growth_qoq,0.058448970064264055
+numeric__eng_revenue_vs_roll4_mean,0.04686257099096633
+categorical__Fiscal Period_Q1,0.04296189288756598
+categorical__Fiscal Period_Q3,0.0420324316298824
+numeric__eng_operating_margin,0.04064582362107951
+numeric__eng_net_margin_roll4_std,0.03767699938093274
+monetary__Net Cash from Operating Activities,0.037272965235321594
+numeric__eng_roe,0.03486865850144522
+monetary__Research & Development,0.03416780316454734
+monetary__Operating Income (Loss),0.0320461342619766
+"monetary__Interest Expense, Net",0.02687089774230479
+"monetary__Income Tax (Expense) Benefit, Net",0.024773536763973196
+monetary__Dividends Paid,0.023239151343228997
+numeric__eng_net_margin,0.02301782243513821
+monetary__Operating Expenses,0.022962489361467577
+numeric__eng_revenue_growth_roll4_mean,0.022178267594091583
+numeric__Inflation Rate (%),0.021647380861297364
+numeric__eng_debt_to_equity,0.021050111775458152
+monetary__Total Noncurrent Liabilities,0.020990688677357202
+monetary__Total Noncurrent Assets,0.020109970021825782
+monetary__Net Cash from Investing Activities,0.01936652293950015
+numeric__eng_ocf_margin,0.018580238884059685
+monetary__Total Current Assets,0.01661158005493466
+monetary__Gross Profit,0.01659118078305657
+monetary__eng_revenue_roll4_mean,0.016529907369889442
+numeric__eng_revenue_growth_qoq,0.015346232442932681
+monetary__Revenue,0.013546498569415217
+monetary__Total Current Liabilities,0.011485575589403423
+monetary__Non-Operating Income (Loss),0.01074788760896124
+monetary__Total Equity,0.008909150263544047
+"monetary__Selling, General & Administrative",0.00886441014801121
+monetary__eng_earnings_volatility_roll4,0.008773448672184454
+monetary__Cost of Revenue,0.008148440326689092
+numeric__eng_current_ratio,0.0073577561001330815
+numeric__Share market index,0.0063995396617135105
+numeric__eng_gross_margin,0.00598908320185365
+categorical__Fiscal Period_Q2,0.004808520923057514
+categorical__Size_Trailing (leakage-fixed)_Medium,0.003988301607695437
+categorical__Size_Trailing (leakage-fixed)_Small,0.002341734813899098
+"monetary__missingindicator_Interest Expense, Net",0.00224612778752269
+monetary__missingindicator_Abnormal Gains (Losses),0.0022357264424912567
+monetary__Net Cash from Acquisitions & Divestitures,0.0021863113225499076
+categorical__Size_Trailing (leakage-fixed)_Unknown (no Revenue reported yet),0.001481067535142591
+numeric__missingindicator_eng_debt_to_equity,0.0014051556545735381
+monetary__missingindicator_Net Cash from Investing Activities,0.00096789141396877
+numeric__missingindicator_eng_revenue_growth_qoq,0.0009412937110967932
+numeric__missingindicator_eng_net_income_growth_qoq,0.0009356850270698517
+monetary__missingindicator_eng_earnings_volatility_roll4,0.0007434382088603985
+monetary__missingindicator_Operating Expenses,0.00030366836209135326
+numeric__missingindicator_eng_current_ratio,0.00027998391369818887
+numeric__missingindicator_eng_roa,0.00023129991369891722
+monetary__missingindicator_Total Current Liabilities,9.254713541051647e-05
+monetary__missingindicator_Non-Operating Income (Loss),7.973192454473045e-05
+monetary__missingindicator_Gross Profit,0.0
+monetary__missingindicator_Total Noncurrent Liabilities,0.0
+monetary__missingindicator_Net Cash from Acquisitions & Divestitures,0.0
+monetary__missingindicator_Net Cash from Operating Activities,0.0
+monetary__missingindicator_Total Equity,0.0
+monetary__missingindicator_Operating Income (Loss),0.0
+"monetary__missingindicator_Selling, General & Administrative",0.0
+monetary__missingindicator_Cost of Revenue,0.0
+monetary__missingindicator_Total Noncurrent Assets,0.0
+monetary__missingindicator_Total Current Assets,0.0
+monetary__missingindicator_eng_revenue_roll4_mean,0.0
+"monetary__missingindicator_Pretax Income (Loss), Adj.",0.0
+"monetary__missingindicator_Income Tax (Expense) Benefit, Net",0.0
+monetary__missingindicator_Revenue,0.0
+numeric__missingindicator_eng_roe,0.0
+numeric__missingindicator_eng_net_margin,0.0
+numeric__missingindicator_eng_operating_margin,0.0
+numeric__missingindicator_eng_gross_margin,0.0
+numeric__missingindicator_eng_net_margin_roll4_std,0.0
+numeric__missingindicator_eng_revenue_growth_roll4_mean,0.0
+numeric__missingindicator_eng_revenue_vs_roll4_mean,0.0
+numeric__missingindicator_eng_revenue_growth_yoy,0.0
+numeric__missingindicator_eng_ocf_margin,0.0
+numeric__missingindicator_eng_ocf_to_net_income,0.0
+categorical__Fiscal Period_Q4,0.0
+categorical__Size_Trailing (leakage-fixed)_Large,0.0

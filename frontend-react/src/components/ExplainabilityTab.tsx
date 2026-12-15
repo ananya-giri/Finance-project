@@ -30,36 +30,8 @@ export const ExplainabilityTab: React.FC<ExplainabilityTabProps> = ({ selectedTi
   const [loading, setLoading] = useState(false);
   const [data, setData] = useState<any>(null);
 
-  const defaultFeatureImportance = [
-    { feature: 'Lag_1_Quarter_Revenue', importance: 0.38 },
-    { feature: 'Rolling_3Q_Mean', importance: 0.24 },
-    { feature: 'Macro_CPI_Rate', importance: 0.16 },
-    { feature: 'Operating_Margin_Trend', importance: 0.12 },
-    { feature: 'Lag_2_Quarter_Revenue', importance: 0.07 },
-    { feature: 'Geopolitical_Risk_Score', importance: 0.03 },
-  ];
 
-  const defaultDrivers = [
-    { name: 'Prior Quarter Revenue Momentum', impact: 'Positive (+)', value: 0.38, desc: 'Strong baseline momentum from consumer & enterprise recurring revenues' },
-    { name: 'Rolling 3-Quarter Revenue Average', impact: 'Positive (+)', value: 0.24, desc: 'Smooth quarterly expansion trend dampens seasonality noise' },
-    { name: 'Macro Headline Inflation (CPI)', impact: 'Negative (-)', value: -0.16, desc: 'Higher input costs compress raw materials and component purchasing power' },
-    { name: 'Operating Margin Expansion Trend', impact: 'Positive (+)', value: 0.12, desc: 'Operating leverage gains in high-margin services software segment' },
-  ];
 
-  const defaultTraceability = [
-    {
-      document_name: 'AAPL_2024_10K_Annual_Report.pdf',
-      file_hash: '3f7a8b9c1d2e4f5a6b7c8d9e0f1a2b3c4d5e6f7a8b9c1d2e4f5a6b7c8d9e0f1a',
-      relevance_score: 0.94,
-      snippet: 'Item 7 - Management Discussion & Analysis: Services segment gross margin expanded 140 basis points to 74.2%, mitigating foreign currency headwind.',
-    },
-    {
-      document_name: 'Q3_Earnings_Call_Transcript.txt',
-      file_hash: 'a9b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d2e1f0a9b8',
-      relevance_score: 0.88,
-      snippet: 'CEO Remarks: Our supply chain resilience investments in Vietnam and India have decreased single-hub dependency by over 20% year-over-year.',
-    },
-  ];
 
   const handleCompute = async () => {
     setLoading(true);
@@ -133,7 +105,7 @@ export const ExplainabilityTab: React.FC<ExplainabilityTabProps> = ({ selectedTi
             </h3>
           </div>
           <span className="clay-badge bg-emerald-100 text-emerald-800 text-xs">
-            Model: GradientBoostingRegressor
+            Model: {data?.model_explained || 'Not computed yet'}
           </span>
         </div>
 
@@ -206,7 +178,7 @@ export const ExplainabilityTab: React.FC<ExplainabilityTabProps> = ({ selectedTi
                   <span>{s.document_name}</span>
                 </div>
                 <span className="clay-badge bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px]">
-                  Match Confidence: {((s.relevance_score || 0.9) * 100).toFixed(0)}%
+                  Match Confidence: {s.relevance_score == null ? 'Not provided' : `${(s.relevance_score * 100).toFixed(0)}%`}
                 </span>
               </div>
 
@@ -216,7 +188,7 @@ export const ExplainabilityTab: React.FC<ExplainabilityTabProps> = ({ selectedTi
 
               <div className="flex items-center gap-1.5 text-[10px] text-slate-400 font-mono">
                 <Key className="w-3 h-3 text-slate-400 shrink-0" />
-                <span className="truncate">Source Hash: {s.file_hash}</span>
+                <span className="truncate">Source Hash: {s.file_hash || 'Not provided'}</span>
               </div>
             </div>
           ))}

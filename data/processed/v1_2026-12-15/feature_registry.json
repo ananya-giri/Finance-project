@@ -1,0 +1,537 @@
+{
+  "dataset_version": "v1_2026-12-15",
+  "candidate_features": [
+    "Fiscal Year",
+    "Fiscal Period",
+    "Inflation Rate (%)",
+    "Interest Rate (%)",
+    "Share market index",
+    "Total Current Assets",
+    "Total Noncurrent Assets",
+    "Total Current Liabilities",
+    "Total Noncurrent Liabilities",
+    "Total Equity",
+    "Net Cash from Operating Activities",
+    "Net Cash from Acquisitions & Divestitures",
+    "Net Cash from Investing Activities",
+    "Dividends Paid",
+    "Size_Trailing (leakage-fixed)",
+    "Revenue",
+    "Cost of Revenue",
+    "Gross Profit",
+    "Operating Expenses",
+    "Selling, General & Administrative",
+    "Research & Development",
+    "Operating Income (Loss)",
+    "Non-Operating Income (Loss)",
+    "Interest Expense, Net",
+    "Pretax Income (Loss), Adj.",
+    "Abnormal Gains (Losses)",
+    "Pretax Income (Loss)",
+    "Income Tax (Expense) Benefit, Net",
+    "Income (Loss) from Continuing Operations",
+    "Net Income",
+    "Net Income (Common)",
+    "eng_current_ratio",
+    "eng_debt_to_equity",
+    "eng_gross_margin",
+    "eng_operating_margin",
+    "eng_net_margin",
+    "eng_roa",
+    "eng_roe",
+    "eng_ocf_margin",
+    "eng_ocf_to_net_income",
+    "eng_revenue_growth_qoq",
+    "eng_revenue_growth_yoy",
+    "eng_net_income_growth_qoq",
+    "eng_revenue_roll4_mean",
+    "eng_revenue_vs_roll4_mean",
+    "eng_revenue_growth_roll4_mean",
+    "eng_net_margin_roll4_std",
+    "eng_earnings_volatility_roll4"
+  ],
+  "model_features": [
+    "Fiscal Period",
+    "Inflation Rate (%)",
+    "Interest Rate (%)",
+    "Share market index",
+    "Total Current Assets",
+    "Total Noncurrent Assets",
+    "Total Current Liabilities",
+    "Total Noncurrent Liabilities",
+    "Total Equity",
+    "Net Cash from Operating Activities",
+    "Net Cash from Acquisitions & Divestitures",
+    "Net Cash from Investing Activities",
+    "Dividends Paid",
+    "Size_Trailing (leakage-fixed)",
+    "Revenue",
+    "Cost of Revenue",
+    "Gross Profit",
+    "Operating Expenses",
+    "Selling, General & Administrative",
+    "Research & Development",
+    "Operating Income (Loss)",
+    "Non-Operating Income (Loss)",
+    "Interest Expense, Net",
+    "Pretax Income (Loss), Adj.",
+    "Abnormal Gains (Losses)",
+    "Pretax Income (Loss)",
+    "Income Tax (Expense) Benefit, Net",
+    "Income (Loss) from Continuing Operations",
+    "Net Income",
+    "Net Income (Common)",
+    "eng_current_ratio",
+    "eng_debt_to_equity",
+    "eng_gross_margin",
+    "eng_operating_margin",
+    "eng_net_margin",
+    "eng_roa",
+    "eng_roe",
+    "eng_ocf_margin",
+    "eng_ocf_to_net_income",
+    "eng_revenue_growth_qoq",
+    "eng_revenue_growth_yoy",
+    "eng_net_income_growth_qoq",
+    "eng_revenue_roll4_mean",
+    "eng_revenue_vs_roll4_mean",
+    "eng_revenue_growth_roll4_mean",
+    "eng_net_margin_roll4_std",
+    "eng_earnings_volatility_roll4"
+  ],
+  "excluded": {
+    "Fiscal Year": "time index / extrapolation risk"
+  },
+  "decisions": [
+    {
+      "feature": "Fiscal Year",
+      "decision": "exclude",
+      "reason": "Time index; numeric use encourages unseen-year extrapolation"
+    },
+    {
+      "feature": "Fiscal Period",
+      "decision": "keep",
+      "reason": "Passes Phase 2 availability and basic quality checks"
+    },
+    {
+      "feature": "Inflation Rate (%)",
+      "decision": "keep",
+      "reason": "Passes Phase 2 availability and basic quality checks"
+    },
+    {
+      "feature": "Interest Rate (%)",
+      "decision": "keep",
+      "reason": "Passes Phase 2 availability and basic quality checks"
+    },
+    {
+      "feature": "Share market index",
+      "decision": "keep",
+      "reason": "Passes Phase 2 availability and basic quality checks"
+    },
+    {
+      "feature": "Total Current Assets",
+      "decision": "keep",
+      "reason": "Passes Phase 2 availability and basic quality checks"
+    },
+    {
+      "feature": "Total Noncurrent Assets",
+      "decision": "keep",
+      "reason": "Passes Phase 2 availability and basic quality checks"
+    },
+    {
+      "feature": "Total Current Liabilities",
+      "decision": "keep",
+      "reason": "Passes Phase 2 availability and basic quality checks"
+    },
+    {
+      "feature": "Total Noncurrent Liabilities",
+      "decision": "keep",
+      "reason": "Passes Phase 2 availability and basic quality checks"
+    },
+    {
+      "feature": "Total Equity",
+      "decision": "keep",
+      "reason": "Passes Phase 2 availability and basic quality checks"
+    },
+    {
+      "feature": "Net Cash from Operating Activities",
+      "decision": "keep",
+      "reason": "Passes Phase 2 availability and basic quality checks"
+    },
+    {
+      "feature": "Net Cash from Acquisitions & Divestitures",
+      "decision": "optional",
+      "reason": "High missingness; retain only with missing indicator and ablation"
+    },
+    {
+      "feature": "Net Cash from Investing Activities",
+      "decision": "keep",
+      "reason": "Passes Phase 2 availability and basic quality checks"
+    },
+    {
+      "feature": "Dividends Paid",
+      "decision": "optional",
+      "reason": "High missingness; retain only with missing indicator and ablation"
+    },
+    {
+      "feature": "Size_Trailing (leakage-fixed)",
+      "decision": "keep",
+      "reason": "Passes Phase 2 availability and basic quality checks"
+    },
+    {
+      "feature": "Revenue",
+      "decision": "keep",
+      "reason": "Passes Phase 2 availability and basic quality checks"
+    },
+    {
+      "feature": "Cost of Revenue",
+      "decision": "keep",
+      "reason": "Passes Phase 2 availability and basic quality checks"
+    },
+    {
+      "feature": "Gross Profit",
+      "decision": "keep",
+      "reason": "Passes Phase 2 availability and basic quality checks"
+    },
+    {
+      "feature": "Operating Expenses",
+      "decision": "keep",
+      "reason": "Passes Phase 2 availability and basic quality checks"
+    },
+    {
+      "feature": "Selling, General & Administrative",
+      "decision": "keep",
+      "reason": "Passes Phase 2 availability and basic quality checks"
+    },
+    {
+      "feature": "Research & Development",
+      "decision": "optional",
+      "reason": "High missingness; retain only with missing indicator and ablation"
+    },
+    {
+      "feature": "Operating Income (Loss)",
+      "decision": "keep",
+      "reason": "Passes Phase 2 availability and basic quality checks"
+    },
+    {
+      "feature": "Non-Operating Income (Loss)",
+      "decision": "keep",
+      "reason": "Passes Phase 2 availability and basic quality checks"
+    },
+    {
+      "feature": "Interest Expense, Net",
+      "decision": "keep",
+      "reason": "Passes Phase 2 availability and basic quality checks"
+    },
+    {
+      "feature": "Pretax Income (Loss), Adj.",
+      "decision": "keep",
+      "reason": "Passes Phase 2 availability and basic quality checks"
+    },
+    {
+      "feature": "Abnormal Gains (Losses)",
+      "decision": "optional",
+      "reason": "High missingness; retain only with missing indicator and ablation"
+    },
+    {
+      "feature": "Pretax Income (Loss)",
+      "decision": "keep",
+      "reason": "Passes Phase 2 availability and basic quality checks"
+    },
+    {
+      "feature": "Income Tax (Expense) Benefit, Net",
+      "decision": "keep",
+      "reason": "Passes Phase 2 availability and basic quality checks"
+    },
+    {
+      "feature": "Income (Loss) from Continuing Operations",
+      "decision": "keep",
+      "reason": "Passes Phase 2 availability and basic quality checks"
+    },
+    {
+      "feature": "Net Income",
+      "decision": "keep",
+      "reason": "Passes Phase 2 availability and basic quality checks"
+    },
+    {
+      "feature": "Net Income (Common)",
+      "decision": "keep",
+      "reason": "Passes Phase 2 availability and basic quality checks"
+    },
+    {
+      "feature": "eng_current_ratio",
+      "decision": "keep",
+      "reason": "Passes Phase 2 availability and basic quality checks"
+    },
+    {
+      "feature": "eng_debt_to_equity",
+      "decision": "keep_with_clipping",
+      "reason": "Near-zero denominators create extreme ratios; train-fold clipping required"
+    },
+    {
+      "feature": "eng_gross_margin",
+      "decision": "keep",
+      "reason": "Passes Phase 2 availability and basic quality checks"
+    },
+    {
+      "feature": "eng_operating_margin",
+      "decision": "keep_with_clipping",
+      "reason": "Near-zero denominators create extreme ratios; train-fold clipping required"
+    },
+    {
+      "feature": "eng_net_margin",
+      "decision": "keep_with_clipping",
+      "reason": "Near-zero denominators create extreme ratios; train-fold clipping required"
+    },
+    {
+      "feature": "eng_roa",
+      "decision": "keep",
+      "reason": "Passes Phase 2 availability and basic quality checks"
+    },
+    {
+      "feature": "eng_roe",
+      "decision": "keep",
+      "reason": "Passes Phase 2 availability and basic quality checks"
+    },
+    {
+      "feature": "eng_ocf_margin",
+      "decision": "keep_with_clipping",
+      "reason": "Near-zero denominators create extreme ratios; train-fold clipping required"
+    },
+    {
+      "feature": "eng_ocf_to_net_income",
+      "decision": "keep_with_clipping",
+      "reason": "Near-zero denominators create extreme ratios; train-fold clipping required"
+    },
+    {
+      "feature": "eng_revenue_growth_qoq",
+      "decision": "keep",
+      "reason": "Passes Phase 2 availability and basic quality checks"
+    },
+    {
+      "feature": "eng_revenue_growth_yoy",
+      "decision": "optional",
+      "reason": "High missingness; retain only with missing indicator and ablation"
+    },
+    {
+      "feature": "eng_net_income_growth_qoq",
+      "decision": "keep_with_clipping",
+      "reason": "Near-zero denominators create extreme ratios; train-fold clipping required"
+    },
+    {
+      "feature": "eng_revenue_roll4_mean",
+      "decision": "keep",
+      "reason": "Passes Phase 2 availability and basic quality checks"
+    },
+    {
+      "feature": "eng_revenue_vs_roll4_mean",
+      "decision": "keep",
+      "reason": "Passes Phase 2 availability and basic quality checks"
+    },
+    {
+      "feature": "eng_revenue_growth_roll4_mean",
+      "decision": "keep",
+      "reason": "Passes Phase 2 availability and basic quality checks"
+    },
+    {
+      "feature": "eng_net_margin_roll4_std",
+      "decision": "keep_with_clipping",
+      "reason": "Near-zero denominators create extreme ratios; train-fold clipping required"
+    },
+    {
+      "feature": "eng_earnings_volatility_roll4",
+      "decision": "keep",
+      "reason": "Passes Phase 2 availability and basic quality checks"
+    }
+  ],
+  "checks": {
+    "candidate_features": 48,
+    "model_features_after_exclusions": 47,
+    "infinite_feature_values": 0,
+    "constant_features": [],
+    "high_missing_features": [
+      "Net Cash from Acquisitions & Divestitures",
+      "Dividends Paid",
+      "Research & Development",
+      "Abnormal Gains (Losses)"
+    ],
+    "decision_counts": {
+      "keep": 35,
+      "keep_with_clipping": 7,
+      "optional": 5,
+      "exclude": 1
+    },
+    "high_correlation_pairs": [
+      {
+        "left": "Income (Loss) from Continuing Operations",
+        "right": "Net Income",
+        "abs_correlation": 0.9997
+      },
+      {
+        "left": "Net Income",
+        "right": "Net Income (Common)",
+        "abs_correlation": 0.9996
+      },
+      {
+        "left": "eng_operating_margin",
+        "right": "eng_net_margin",
+        "abs_correlation": 0.9994
+      },
+      {
+        "left": "Income (Loss) from Continuing Operations",
+        "right": "Net Income (Common)",
+        "abs_correlation": 0.9992
+      },
+      {
+        "left": "Pretax Income (Loss)",
+        "right": "Income (Loss) from Continuing Operations",
+        "abs_correlation": 0.9986
+      },
+      {
+        "left": "Pretax Income (Loss)",
+        "right": "Net Income",
+        "abs_correlation": 0.9983
+      },
+      {
+        "left": "Pretax Income (Loss)",
+        "right": "Net Income (Common)",
+        "abs_correlation": 0.9979
+      },
+      {
+        "left": "Pretax Income (Loss), Adj.",
+        "right": "Pretax Income (Loss)",
+        "abs_correlation": 0.9964
+      },
+      {
+        "left": "Operating Income (Loss)",
+        "right": "Pretax Income (Loss), Adj.",
+        "abs_correlation": 0.9957
+      },
+      {
+        "left": "Pretax Income (Loss), Adj.",
+        "right": "Income (Loss) from Continuing Operations",
+        "abs_correlation": 0.9949
+      },
+      {
+        "left": "Pretax Income (Loss), Adj.",
+        "right": "Net Income",
+        "abs_correlation": 0.9948
+      },
+      {
+        "left": "Pretax Income (Loss), Adj.",
+        "right": "Net Income (Common)",
+        "abs_correlation": 0.9943
+      },
+      {
+        "left": "Operating Income (Loss)",
+        "right": "Net Income",
+        "abs_correlation": 0.9923
+      },
+      {
+        "left": "Operating Income (Loss)",
+        "right": "Pretax Income (Loss)",
+        "abs_correlation": 0.9922
+      },
+      {
+        "left": "Operating Income (Loss)",
+        "right": "Income (Loss) from Continuing Operations",
+        "abs_correlation": 0.9922
+      },
+      {
+        "left": "Operating Income (Loss)",
+        "right": "Net Income (Common)",
+        "abs_correlation": 0.9918
+      },
+      {
+        "left": "eng_net_margin",
+        "right": "eng_net_margin_roll4_std",
+        "abs_correlation": 0.9915
+      },
+      {
+        "left": "eng_operating_margin",
+        "right": "eng_net_margin_roll4_std",
+        "abs_correlation": 0.9896
+      },
+      {
+        "left": "Operating Expenses",
+        "right": "Research & Development",
+        "abs_correlation": 0.9707
+      },
+      {
+        "left": "Net Cash from Operating Activities",
+        "right": "Operating Income (Loss)",
+        "abs_correlation": 0.9548
+      },
+      {
+        "left": "Net Cash from Operating Activities",
+        "right": "Net Income",
+        "abs_correlation": 0.9522
+      },
+      {
+        "left": "Net Cash from Operating Activities",
+        "right": "Pretax Income (Loss), Adj.",
+        "abs_correlation": 0.952
+      },
+      {
+        "left": "Net Cash from Operating Activities",
+        "right": "Income (Loss) from Continuing Operations",
+        "abs_correlation": 0.9519
+      },
+      {
+        "left": "Net Cash from Operating Activities",
+        "right": "Net Income (Common)",
+        "abs_correlation": 0.9517
+      },
+      {
+        "left": "Net Cash from Operating Activities",
+        "right": "Pretax Income (Loss)",
+        "abs_correlation": 0.9502
+      }
+    ],
+    "folds": [
+      {
+        "train_end_requested": "2021-Q4",
+        "train_feature_max": "2021-Q3",
+        "train_target_max": "2021-Q4",
+        "test_start": "2022-Q1",
+        "test_end": "2022-Q4",
+        "train_rows": 12166,
+        "test_rows": 10383,
+        "label_overlap": false
+      },
+      {
+        "train_end_requested": "2022-Q4",
+        "train_feature_max": "2022-Q3",
+        "train_target_max": "2022-Q4",
+        "test_start": "2023-Q1",
+        "test_end": "2023-Q4",
+        "train_rows": 22557,
+        "test_rows": 10127,
+        "label_overlap": false
+      },
+      {
+        "train_end_requested": "2023-Q4",
+        "train_feature_max": "2023-Q3",
+        "train_target_max": "2023-Q4",
+        "test_start": "2024-Q1",
+        "test_end": "2024-Q4",
+        "train_rows": 32806,
+        "test_rows": 9745,
+        "label_overlap": false
+      }
+    ],
+    "preprocessing": {
+      "train_shape": [
+        32806,
+        91
+      ],
+      "test_shape": [
+        9745,
+        91
+      ],
+      "train_finite": true,
+      "test_finite": true,
+      "fit_scope": "training fold only"
+    }
+  }
+}

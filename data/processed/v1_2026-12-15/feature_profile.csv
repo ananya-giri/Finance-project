@@ -1,0 +1,49 @@
+feature,dtype,missing_pct,unique_values,min,p01,median,p99,max,infinite_values,decision,reason
+Fiscal Year,int64,0.0,6,2020.0,2020.0,2022.0,2025.0,2025.0,0,exclude,Time index; numeric use encourages unseen-year extrapolation
+Fiscal Period,str,0.0,4,,,,,,0,keep,Passes Phase 2 availability and basic quality checks
+Inflation Rate (%),float64,0.0,20,1.045061223312819,1.045061223312819,3.56582023668428,8.583094356508363,8.583094356508363,0,keep,Passes Phase 2 availability and basic quality checks
+Interest Rate (%),float64,0.0,15,0.07,0.07,3.653333333333333,5.33,5.33,0,keep,Passes Phase 2 availability and basic quality checks
+Share market index,float64,0.0,20,3319.83,3319.83,4421.67,5907.04,5907.04,0,keep,Passes Phase 2 availability and basic quality checks
+Total Current Assets,float64,0.02,46005,4.0,218233.6,385592000.0,43277899999.99987,4329529000000.0,0,keep,Passes Phase 2 availability and basic quality checks
+Total Noncurrent Assets,float64,0.64,45641,-15051000000.0,131339.48,518684500.0,108496369999.99988,829905195000.0,0,keep,Passes Phase 2 availability and basic quality checks
+Total Current Liabilities,float64,0.12,44743,-26163568.0,373931.88,164307000.0,34836279999.999985,335734599000.0,0,keep,Passes Phase 2 availability and basic quality checks
+Total Noncurrent Liabilities,float64,2.98,43026,-25932000000.0,86000.0,305737000.0,57772100000.0002,8808065662631.0,0,keep,Passes Phase 2 availability and basic quality checks
+Total Equity,float64,0.03,46543,-24459796000.0,-1387615300.0,404802000.0,49673049999.99999,2512923000000.0,0,keep,Passes Phase 2 availability and basic quality checks
+Net Cash from Operating Activities,float64,0.07,39977,-624471028000.0,-337447670.0,8089294.0,3862430000.0000005,807002000000.0,0,keep,Passes Phase 2 availability and basic quality checks
+Net Cash from Acquisitions & Divestitures,float64,67.86,8169,-65029000000.0,-2688660000.0000005,-922000.0,436551779.9999995,22286000000.0,0,optional,High missingness; retain only with missing indicator and ablation
+Net Cash from Investing Activities,float64,3.34,32091,-565180000000.0,-2738040000.0,-7197000.0,519310760.000003,1025678570000.0,0,keep,Passes Phase 2 availability and basic quality checks
+Dividends Paid,float64,65.6,9990,-30130970449.0,-1985640000.0,-18239000.0,1094239.9999999397,30100288000.0,0,optional,High missingness; retain only with missing indicator and ablation
+Size_Trailing (leakage-fixed),str,0.0,4,,,,,,0,keep,Passes Phase 2 availability and basic quality checks
+Revenue,float64,10.9,38804,-901149037000.0,1328.5700000000006,204812500.0,26424089999.999996,900701000000.0,0,keep,Passes Phase 2 availability and basic quality checks
+Cost of Revenue,float64,21.63,33270,-169091000000.0,-18705220000.0,-118542000.0,-6000.0,71826000000.0,0,keep,Passes Phase 2 availability and basic quality checks
+Gross Profit,float64,21.6,32987,-24353000000.0,-12553330.0,100238000.0,9244770000.000004,137192000000.0,0,keep,Passes Phase 2 availability and basic quality checks
+Operating Expenses,float64,0.17,40501,-138083000000.0,-5646910000.0,-60111000.0,249013.05999994336,382296565000.0,0,keep,Passes Phase 2 availability and basic quality checks
+"Selling, General & Administrative",float64,4.47,35534,-36523000000.0,-3324360000.0,-31989000.0,-8500.220000001238,90895533000.0,0,keep,Passes Phase 2 availability and basic quality checks
+Research & Development,float64,51.0,18415,-83500000000.0,-1885368999.9999998,-14747500.0,-3000.0,237131433000.0,0,optional,High missingness; retain only with missing indicator and ablation
+Operating Income (Loss),float64,0.0,39192,-518852472000.0,-227312190.0,5101500.0,3241252930.000001,762618000000.0,0,keep,Passes Phase 2 availability and basic quality checks
+Non-Operating Income (Loss),float64,1.04,24537,-30776000000.0,-393000000.0,-1036000.0,138005999.99999976,34228000000.0,0,keep,Passes Phase 2 availability and basic quality checks
+"Interest Expense, Net",float64,12.85,21437,-11847919673.0,-400000000.0,-2683500.0,22328370.000000264,779000000.0,0,keep,Passes Phase 2 availability and basic quality checks
+"Pretax Income (Loss), Adj.",float64,0.0,39194,-522652469000.0,-285000000.0,2102283.0,3029099999.9999986,763368000000.0,0,keep,Passes Phase 2 availability and basic quality checks
+Abnormal Gains (Losses),float64,45.96,15173,-30806877000.0,-674000000.0,-877000.0,244027000.00000003,39979379000.0,0,optional,High missingness; retain only with missing indicator and ablation
+Pretax Income (Loss),int64,0.0,39203,-522652469000.0,-438343890.0,1652678.0,2944269999.9999895,763368000000.0,0,keep,Passes Phase 2 availability and basic quality checks
+"Income Tax (Expense) Benefit, Net",float64,21.34,18866,-14874000000.0,-669643749.9999999,-1990500.0,114569499.99999903,12066000000.0,0,keep,Passes Phase 2 availability and basic quality checks
+Income (Loss) from Continuing Operations,int64,0.0,38770,-518531339000.0,-412473019.99999994,1324000.0,2461179999.999993,759225000000.0,0,keep,Passes Phase 2 availability and basic quality checks
+Net Income,int64,0.0,38659,-518531339000.0,-408045000.0,1273891.5,2447719999.999972,759225000000.0,0,keep,Passes Phase 2 availability and basic quality checks
+Net Income (Common),int64,0.0,38677,-518531339000.0,-415584970.0,1156000.0,2429259999.999951,759225000000.0,0,keep,Passes Phase 2 availability and basic quality checks
+eng_current_ratio,float64,0.12,47511,-0.16691861440565606,0.03422084492087327,2.021147148037877,39.8595515486721,502254.2,0,keep,Passes Phase 2 availability and basic quality checks
+eng_debt_to_equity,float64,3.06,46094,-10172.790621947248,-23.68821337681615,0.9137704977852751,29.269936208940738,1118799.0,0,keep_with_clipping,Near-zero denominators create extreme ratios; train-fold clipping required
+eng_gross_margin,float64,21.88,37043,-10342.5,-0.8168443472254202,0.4246976945053485,0.9858399607059758,1888.6,0,keep,Passes Phase 2 availability and basic quality checks
+eng_operating_margin,float64,11.23,42133,-4403566.0,-180.02644699085081,0.05870973685018577,0.7681969904513543,94263.0,0,keep_with_clipping,Near-zero denominators create extreme ratios; train-fold clipping required
+eng_net_margin,float64,11.23,42173,-4177940.0,-179.4628456166189,0.027154302565826856,1.206003688842391,83495.0,0,keep_with_clipping,Near-zero denominators create extreme ratios; train-fold clipping required
+eng_roa,float64,0.64,47264,-84874.3245253086,-0.6235499075602849,0.002376983253276777,0.1475788381049087,132101.54619943697,0,keep,Passes Phase 2 availability and basic quality checks
+eng_roe,float64,0.03,47550,-101493.95304718995,-2.1125409501728463,0.00833400738683265,1.632934939709182,145098.06613733404,0,keep,Passes Phase 2 availability and basic quality checks
+eng_ocf_margin,float64,11.3,42161,-6679358.333333333,-144.567043786522,0.08527618284492611,1.3979366013430627,1476887.4285714286,0,keep_with_clipping,Near-zero denominators create extreme ratios; train-fold clipping required
+eng_ocf_to_net_income,float64,0.15,47296,-2916166.6666666665,-29.253129817595884,0.8704590436059503,34.085402392488064,4999994.166666667,0,keep_with_clipping,Near-zero denominators create extreme ratios; train-fold clipping required
+eng_revenue_growth_qoq,float64,18.25,38614,-10008.0,-0.9968215384615384,0.020987231849514787,4.360430226127186,1004206.5736325386,0,keep,Passes Phase 2 availability and basic quality checks
+eng_revenue_growth_yoy,float64,35.6,30466,-426.52941176470586,-0.9936030934144957,0.07332850570043059,8.307898507245277,428570.4285714286,0,optional,High missingness; retain only with missing indicator and ablation
+eng_net_income_growth_qoq,float64,7.72,43491,-2406497.3333333335,-18.173814690835595,-0.06570377619545775,19.493677598868093,230959.0,0,keep_with_clipping,Near-zero denominators create extreme ratios; train-fold clipping required
+eng_revenue_roll4_mean,float64,9.65,41520,-225286961250.0,1507.8250000000003,192612125.0,25082224999.999992,225428929750.0,0,keep,Passes Phase 2 availability and basic quality checks
+eng_revenue_vs_roll4_mean,float64,11.02,38827,-9047.44,0.0232211277747114,1.0181768867682086,2.3048994608909266,64.96059418196823,0,keep,Passes Phase 2 availability and basic quality checks
+eng_revenue_growth_roll4_mean,float64,17.26,39060,-10008.0,-1.032417090000921,0.03061669441307739,9.379297169160463,916282.5714285715,0,keep,Passes Phase 2 availability and basic quality checks
+eng_net_margin_roll4_std,float64,17.48,39203,0.0,0.0026864714690444064,0.06275766417181716,378.4120533365696,2954208.8691807715,0,keep_with_clipping,Near-zero denominators create extreme ratios; train-fold clipping required
+eng_earnings_volatility_roll4,float64,7.65,43708,0.0,120037.7168816503,11437914.337777257,1531882454.7348,539836723609.1468,0,keep,Passes Phase 2 availability and basic quality checks
