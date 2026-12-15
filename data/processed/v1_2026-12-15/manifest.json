@@ -1,0 +1,108 @@
+{
+  "dataset_version": "v1_2026-12-15",
+  "alignment": {
+    "rows": 47692,
+    "retained_columns": 43,
+    "cell_mismatches": 0
+  },
+  "source_workbook": {
+    "file": "Financial_Performance_Final_ML_Ready.xlsx",
+    "sha256": "a791f9947a575d9aecda92a977deeaba47fb59fc33e1608deb8d43fd2e7c816d"
+  },
+  "modified_workbook": {
+    "file": "Financial_Performance_Modified_Colour_Rules.xlsx",
+    "sha256": "13643f0a25e44310d6ec1e0b25cb2eed25c699b8257ca4c8719f90e11fbf08de"
+  },
+  "rows": 47692,
+  "tickers": 3648,
+  "macro_quarter_min": "2020-Q3",
+  "macro_quarter_max": "2025-Q2",
+  "master_columns": 100,
+  "feature_dataset_columns": 62,
+  "predictive_feature_columns": [
+    "Fiscal Year",
+    "Fiscal Period",
+    "Inflation Rate (%)",
+    "Interest Rate (%)",
+    "Share market index",
+    "Total Current Assets",
+    "Total Noncurrent Assets",
+    "Total Current Liabilities",
+    "Total Noncurrent Liabilities",
+    "Total Equity",
+    "Net Cash from Operating Activities",
+    "Net Cash from Acquisitions & Divestitures",
+    "Net Cash from Investing Activities",
+    "Dividends Paid",
+    "Size_Trailing (leakage-fixed)",
+    "Revenue",
+    "Cost of Revenue",
+    "Gross Profit",
+    "Operating Expenses",
+    "Selling, General & Administrative",
+    "Research & Development",
+    "Operating Income (Loss)",
+    "Non-Operating Income (Loss)",
+    "Interest Expense, Net",
+    "Pretax Income (Loss), Adj.",
+    "Abnormal Gains (Losses)",
+    "Pretax Income (Loss)",
+    "Income Tax (Expense) Benefit, Net",
+    "Income (Loss) from Continuing Operations",
+    "Net Income",
+    "Net Income (Common)",
+    "eng_current_ratio",
+    "eng_debt_to_equity",
+    "eng_gross_margin",
+    "eng_operating_margin",
+    "eng_net_margin",
+    "eng_roa",
+    "eng_roe",
+    "eng_ocf_margin",
+    "eng_ocf_to_net_income",
+    "eng_revenue_growth_qoq",
+    "eng_revenue_growth_yoy",
+    "eng_net_income_growth_qoq",
+    "eng_revenue_roll4_mean",
+    "eng_revenue_vs_roll4_mean",
+    "eng_revenue_growth_roll4_mean",
+    "eng_net_margin_roll4_std",
+    "eng_earnings_volatility_roll4"
+  ],
+  "target_dataset_columns": 23,
+  "quality_counts": {
+    "publish_before_report": 38,
+    "publish_date_missing": 8,
+    "restated_after_publish": 13296,
+    "negative_revenue": 220,
+    "negative_next_revenue": 201,
+    "incomplete_2025_period": 2711,
+    "point_in_time_reliable": 34386
+  },
+  "policy": {
+    "forecast_cutoff": "max(Publish Date, macro quarter end + 45 days)",
+    "headline_exclusions": [
+      "Size Category (full-history)",
+      "Market Sentiment (provisional proxy)"
+    ],
+    "identifiers_are_predictors": false,
+    "distress_label": "not created; next_quarter_loss is loss risk only"
+  },
+  "files": [
+    {
+      "file": "master_financial_dataset.csv.gz",
+      "bytes": 10853688,
+      "sha256": "ad71f58ed3b0b0599045547f8ffdccc8c66416ac9565fd6a68bc1e4d2d448f98"
+    },
+    {
+      "file": "ml_features.csv.gz",
+      "bytes": 11683141,
+      "sha256": "78fc2ecc3f482113f418f8fe9fc78cc559e0fca3ae63a7dce07194ad2e3495e6"
+    },
+    {
+      "file": "ml_targets.csv.gz",
+      "bytes": 2342340,
+      "sha256": "b1d4dc2726d9e7e04d98de78242fadd4e41b6e90a8d5c7a200e0355163e5d589"
+    }
+  ]
+}

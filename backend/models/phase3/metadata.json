@@ -1,0 +1,102 @@
+{
+  "net_income": {
+    "model": "RandomForest",
+    "artifact": "net_income.joblib",
+    "sha256": "56e66c0b691438c0b7943268833ef27a3b9e4748688372dda0efd5043120b4bf",
+    "training_rows": 41536,
+    "training_feature_max": "2024-Q3",
+    "training_target_max": "2024-Q4",
+    "dataset_version": "v1_2026-12-15",
+    "target_transform": "signed_log1p",
+    "cap": [
+      -2948160000.0,
+      20526389999.99984
+    ],
+    "seed": 42
+  },
+  "profit_growth": {
+    "model": "CatBoost",
+    "artifact": "profit_growth.joblib",
+    "sha256": "bac8c689864d67b1b62bd96d1791b68af9ebf0c87b5252db0942fd9e5a3e168a",
+    "training_rows": 41502,
+    "training_feature_max": "2024-Q3",
+    "training_target_max": "2024-Q4",
+    "dataset_version": "v1_2026-12-15",
+    "target_transform": "fold_capped",
+    "cap": [
+      -20.670382187579865,
+      16.794616648448503
+    ],
+    "seed": 42
+  },
+  "revenue": {
+    "model": "XGBoost",
+    "artifact": "revenue.joblib",
+    "sha256": "823eafcff0a59eca9c1854887e6099008109b596798f7ebec8405c188236c912",
+    "training_rows": 37141,
+    "training_feature_max": "2024-Q3",
+    "training_target_max": "2024-Q4",
+    "dataset_version": "v1_2026-12-15",
+    "target_transform": "signed_log1p",
+    "cap": [
+      -609061700.0,
+      112850260000.00096
+    ],
+    "seed": 42
+  },
+  "gross_profit": {
+    "model": "XGBoost",
+    "artifact": "gross_profit.joblib",
+    "sha256": "25f1abbd43980bb499289dc5548fe607035b7e23ce8f6720b6da1f895983bb50",
+    "training_rows": 32642,
+    "training_feature_max": "2024-Q3",
+    "training_target_max": "2024-Q4",
+    "dataset_version": "v1_2026-12-15",
+    "target_transform": "signed_log1p",
+    "cap": [
+      -776988100.0000001,
+      45202037000.00017
+    ],
+    "seed": 42
+  },
+  "operating_income": {
+    "model": "XGBoost",
+    "artifact": "operating_income.joblib",
+    "sha256": "35e6dfb247341ddcf7efdad9bcc322fe87e03fca605843be7c244bffec5908ad",
+    "training_rows": 41535,
+    "training_feature_max": "2024-Q3",
+    "training_target_max": "2024-Q4",
+    "dataset_version": "v1_2026-12-15",
+    "target_transform": "signed_log1p",
+    "cap": [
+      -1717660000.0,
+      21667120000.00011
+    ],
+    "seed": 42
+  },
+  "revenue_growth": {
+    "model": "XGBoost",
+    "artifact": "revenue_growth.joblib",
+    "sha256": "68cb56e41a506cddc74c6ee05cf19c4a44e0c68a681f2d95c9ae1ced029884d3",
+    "training_rows": 36729,
+    "training_feature_max": "2024-Q3",
+    "training_target_max": "2024-Q4",
+    "dataset_version": "v1_2026-12-15",
+    "target_transform": "fold_capped",
+    "cap": [
+      -0.9324328566248051,
+      4.831380166727317
+    ],
+    "seed": 42
+  },
+  "profit_up": {
+    "model": "HistGradientBoosting",
+    "artifact": "profit_up.joblib",
+    "sha256": "ef3436d2c15290aa15842808521529292afda636100f74018649ff4f3eb43e72",
+    "training_rows": 41536,
+    "training_feature_max": "2024-Q3",
+    "training_target_max": "2024-Q4",
+    "dataset_version": "v1_2026-12-15",
+    "seed": 42
+  }
+}

@@ -25,3 +25,10 @@ data/*.db
 data/*.db-*
 data/uploads/
 catboost_info/
+
+# Versioned processed datasets are regenerated from source workbooks;
+# keep manifests in Git, not the large data files.
+data/processed/**/*.csv.gz
+
+backend/models/phase3/*.joblib
+data/connector_cache/
