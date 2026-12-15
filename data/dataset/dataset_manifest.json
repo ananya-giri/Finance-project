@@ -1,0 +1,53 @@
+{
+  "Financial_Performance_Modified_Colour_Rules.xlsx": {
+    "bytes": 12665262,
+    "sha256": "13643f0a25e44310d6ec1e0b25cb2eed25c699b8257ca4c8719f90e11fbf08de",
+    "chunks": [
+      "Financial_Performance_Modified_Colour_Rules.xlsx.b64.part00",
+      "Financial_Performance_Modified_Colour_Rules.xlsx.b64.part01",
+      "Financial_Performance_Modified_Colour_Rules.xlsx.b64.part02",
+      "Financial_Performance_Modified_Colour_Rules.xlsx.b64.part03",
+      "Financial_Performance_Modified_Colour_Rules.xlsx.b64.part04",
+      "Financial_Performance_Modified_Colour_Rules.xlsx.b64.part05",
+      "Financial_Performance_Modified_Colour_Rules.xlsx.b64.part06",
+      "Financial_Performance_Modified_Colour_Rules.xlsx.b64.part07",
+      "Financial_Performance_Modified_Colour_Rules.xlsx.b64.part08"
+    ]
+  },
+  "master_financial_dataset.csv.gz": {
+    "bytes": 10853688,
+    "sha256": "ad71f58ed3b0b0599045547f8ffdccc8c66416ac9565fd6a68bc1e4d2d448f98",
+    "chunks": [
+      "master_financial_dataset.csv.gz.b64.part00",
+      "master_financial_dataset.csv.gz.b64.part01",
+      "master_financial_dataset.csv.gz.b64.part02",
+      "master_financial_dataset.csv.gz.b64.part03",
+      "master_financial_dataset.csv.gz.b64.part04",
+      "master_financial_dataset.csv.gz.b64.part05",
+      "master_financial_dataset.csv.gz.b64.part06",
+      "master_financial_dataset.csv.gz.b64.part07"
+    ]
+  },
+  "ml_features.csv.gz": {
+    "bytes": 11683141,
+    "sha256": "78fc2ecc3f482113f418f8fe9fc78cc559e0fca3ae63a7dce07194ad2e3495e6",
+    "chunks": [
+      "ml_features.csv.gz.b64.part00",
+      "ml_features.csv.gz.b64.part01",
+      "ml_features.csv.gz.b64.part02",
+      "ml_features.csv.gz.b64.part03",
+      "ml_features.csv.gz.b64.part04",
+      "ml_features.csv.gz.b64.part05",
+      "ml_features.csv.gz.b64.part06",
+      "ml_features.csv.gz.b64.part07"
+    ]
+  },
+  "ml_targets.csv.gz": {
+    "bytes": 2342340,
+    "sha256": "b1d4dc2726d9e7e04d98de78242fadd4e41b6e90a8d5c7a200e0355163e5d589",
+    "chunks": [
+      "ml_targets.csv.gz.b64.part00",
+      "ml_targets.csv.gz.b64.part01"
+    ]
+  }
+}
