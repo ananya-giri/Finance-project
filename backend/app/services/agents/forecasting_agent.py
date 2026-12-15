@@ -1,6 +1,7 @@
 import logging
 from typing import Dict, Any, List, Optional
 from backend.app.services.agents.base_agent import BaseAgent, AgentContext, AgentResult, evidence_confidence
+from backend.app.services.decision_engine import assess_freshness
 from backend.app.models.company import Company
 from backend.app.models.structured_metrics import StructuredMetric
 
@@ -72,11 +73,16 @@ class ForecastingAgent(BaseAgent):
             return AgentResult(
                 agent_id=self.agent_id,
                 agent_name=self.name,
-                status="FAILED",
+                status="UNAVAILABLE",
                 confidence_score=0.0,
+                evidence_quality=0.0,
+                data_completeness=0.0,
+                signal=None,
+                confidence_basis="no stored revenue baseline available",
                 summary=f"No stored revenue baseline for {ticker}; forecasting unavailable until financial data is ingested.",
                 data={"ticker": ticker, "baseline_available": False},
                 key_insights=["Ingest historical financial data for this ticker first."],
+                limitations=["Missing revenue baseline; no synthetic forecast generated."],
                 error="missing revenue baseline",
             )
         # Derive missing baselines only from this company's own numbers,
@@ -245,17 +251,44 @@ class ForecastingAgent(BaseAgent):
 
         context.set_shared("forecasting", data_payload)
 
+        baseline_cov = (5 - len(derived)) / 5.0
+        data_completeness = round(min(1.0, 0.80 * baseline_cov + (0.20 if ml_forecast.get("available") else 0.0)), 4)
+        upstream_freshness = (fin_data or {}).get("freshness_details") or assess_freshness(
+            (fin_data or {}).get("latest_period"), category="financial_filing"
+        )
+        freshness_score = float(upstream_freshness.get("score", 0.7))
+        evidence_quality = round(
+            (0.55 + 0.25 * baseline_cov + (0.20 if ml_forecast.get("available") else 0.0))
+            * (0.45 + 0.55 * freshness_score),
+            4,
+        )
+        agent_status = "INCOMPLETE" if (5 - len(derived)) < 2 else "COMPLETED"
+        directional_signal = max(-1.0, min(1.0, base_3y_cagr / 15.0))
+        limitations = []
+        if not ml_forecast.get("available"):
+            limitations.append(f"ML profit forecast unavailable: {ml_forecast.get('reason')}")
+        if derived:
+            limitations.append(f"Derived/assumed inputs: {', '.join(derived)}")
+        data_payload["freshness_details"] = upstream_freshness
+
         return AgentResult(
             agent_id=self.agent_id,
             agent_name=self.name,
-            status="COMPLETED",
+            status=agent_status,
             confidence_score=evidence_confidence(
                 5 - len(derived), 5,
                 quality=1.0 if ml_forecast.get("available") else 0.75,
             ),
+            evidence_quality=evidence_quality,
+            data_completeness=data_completeness,
+            data_freshness=upstream_freshness.get("timestamp"),
+            freshness_details=upstream_freshness,
+            signal=directional_signal,
+            limitations=limitations,
             confidence_basis=(
                 f"{5 - len(derived)}/5 baseline inputs from data; "
-                f"ML forecast {'available' if ml_forecast.get('available') else 'unavailable/suppressed'}"
+                f"ML forecast {'available' if ml_forecast.get('available') else 'unavailable/suppressed'}; "
+                f"freshness {upstream_freshness.get('status', 'unknown')}"
             ),
             summary=summary_text,
             data=data_payload,

@@ -1,6 +1,7 @@
 import logging
 from typing import Dict, Any, List, Optional
 from backend.app.services.agents.base_agent import BaseAgent, AgentContext, AgentResult, evidence_confidence
+from backend.app.services.decision_engine import assess_freshness
 from backend.app.models.company import Company
 from backend.app.models.structured_metrics import StructuredMetric
 from backend.app.models.financial_statement import FinancialStatement
@@ -34,21 +35,25 @@ class FinancialAnalysisAgent(BaseAgent):
 
         company = db.query(Company).filter(Company.ticker == ticker).first()
         if not company:
-            # Fallback or synthetic diagnostic if ticker not ingested yet
             return AgentResult(
                 agent_id=self.agent_id,
                 agent_name=self.name,
-                status="COMPLETED",
-                confidence_score=0.40,
+                status="UNAVAILABLE",
+                confidence_score=0.0,
+                evidence_quality=0.0,
+                data_completeness=0.0,
+                signal=None,
+                confidence_basis="company ticker not registered in database",
                 summary=f"No ingested historical financial records found for ticker {ticker}. Ingestion required for comprehensive audit.",
                 key_insights=[
                     f"Ticker {ticker} is not yet registered in the historical repository.",
                     "Execute historical ingestion to populate 5-year statements."
                 ],
+                limitations=["No company financial records available; no synthetic score generated."],
                 data={
                     "ticker": ticker,
                     "records_found": 0,
-                    "composite_score": 50.0,
+                    "scorecard": {},
                     "verdict": "DATA_DEFICIENT"
                 }
             )
@@ -74,11 +79,16 @@ class FinancialAnalysisAgent(BaseAgent):
             return AgentResult(
                 agent_id=self.agent_id,
                 agent_name=self.name,
-                status="COMPLETED",
-                confidence_score=0.50,
+                status="UNAVAILABLE",
+                confidence_score=0.0,
+                evidence_quality=0.0,
+                data_completeness=0.0,
+                signal=None,
+                confidence_basis="zero structured metrics stored for company",
                 summary=f"Company profile exists for {company.name} ({ticker}), but zero structured metrics are available.",
                 key_insights=["Financial metrics calculation engine must be triggered."],
-                data={"ticker": ticker, "company_name": company.name, "composite_score": 50.0, "verdict": "UNCOMPUTED_METRICS"}
+                limitations=["Structured metrics missing; no synthetic score generated."],
+                data={"ticker": ticker, "company_name": company.name, "scorecard": {}, "verdict": "UNCOMPUTED_METRICS"}
             )
 
         years_count = len(metrics)
@@ -164,11 +174,36 @@ class FinancialAnalysisAgent(BaseAgent):
         if latest_roe > 0:
             insights.append(f"Return on Equity (ROE) stands at {latest_roe:.1f}%, demonstrating high capital reinvestment efficiency.")
 
+        cagr_str = f"{rev_cagr:.1f}%" if rev_cagr is not None else "unavailable"
         summary_text = (
             f"Financial Analysis Agent evaluated {years_count} historical financial reporting periods for {company.name} ({ticker}). "
             f"The company demonstrates a {verdict.replace('_', ' ').title()} trajectory with a Composite Financial Score of {composite_score}/100. "
-            f"Revenue CAGR is {rev_cagr:.1f}% with an Operating Margin of {latest_op_margin:.1f}% and ROE of {latest_roe:.1f}%."
+            f"Revenue CAGR is {cagr_str} with an Operating Margin of {latest_op_margin:.1f}% and ROE of {latest_roe:.1f}%."
         )
+
+        core_fields = [
+            latest.revenue,
+            latest.net_profit,
+            latest.operating_margin,
+            latest.free_cash_flow,
+            latest.debt_to_equity,
+            latest.roe,
+        ]
+        field_completeness = sum(1 for v in core_fields if v is not None) / len(core_fields)
+        period_completeness = min(1.0, years_count / 5.0)
+        data_completeness = round(0.55 * period_completeness + 0.45 * field_completeness, 4)
+
+        latest_date_str = str(latest.period_end_date) if latest.period_end_date else None
+        freshness_info = assess_freshness(latest.period_end_date, category="financial_filing")
+        evidence_quality = round((0.70 + 0.30 * field_completeness) * (0.45 + 0.55 * freshness_info["score"]), 4)
+        agent_status = "INCOMPLETE" if (years_count < 2 or data_completeness < 0.45) else "COMPLETED"
+        directional_signal = max(-1.0, min(1.0, (composite_score - 50.0) / 50.0))
+
+        limitations = []
+        if agent_status == "INCOMPLETE":
+            limitations.append(f"Limited financial history ({years_count} period(s), completeness {data_completeness:.2f}).")
+        if freshness_info.get("stale"):
+            limitations.append(f"Latest financial statement is stale ({freshness_info.get('age_days')} days old).")
 
         data_payload = {
             "ticker": ticker,
@@ -179,6 +214,7 @@ class FinancialAnalysisAgent(BaseAgent):
             "earliest_period": earliest.fiscal_period,
             "latest_period": latest.fiscal_period,
             "has_five_year_history": company.has_five_year_history,
+            "freshness_details": freshness_info,
             "metrics_summary": {
                 "latest_revenue": latest.revenue,
                 "latest_ebitda": latest.ebitda,
@@ -224,9 +260,18 @@ class FinancialAnalysisAgent(BaseAgent):
         return AgentResult(
             agent_id=self.agent_id,
             agent_name=self.name,
-            status="COMPLETED",
-            confidence_score=evidence_confidence(len(metrics), 5),
-            confidence_basis=f"{len(metrics)} annual periods analyzed of 5 expected",
+            status=agent_status,
+            confidence_score=evidence_confidence(data_completeness * 5.0, 5.0, quality=evidence_quality),
+            evidence_quality=evidence_quality,
+            data_completeness=data_completeness,
+            data_freshness=latest_date_str,
+            freshness_details=freshness_info,
+            signal=directional_signal,
+            limitations=limitations,
+            confidence_basis=(
+                f"{years_count} period(s), field coverage {field_completeness:.0%}, "
+                f"freshness {freshness_info['status']}"
+            ),
             summary=summary_text,
             data=data_payload,
             key_insights=insights

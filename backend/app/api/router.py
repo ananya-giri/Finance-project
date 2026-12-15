@@ -602,6 +602,13 @@ def list_agents():
     """
     return AgentRegistry.list_agents()
 
+@router.get("/agents/telemetry")
+def agents_telemetry_endpoint(limit: int = Query(50, ge=1, le=200), db: Session = Depends(get_db)):
+    """Aggregated agent execution time, success rate, schema validity, and evidence quality."""
+    from backend.app.services.evidence_agents import get_agent_telemetry_summary
+
+    return get_agent_telemetry_summary(db, limit=limit)
+
 @router.get("/agents/{agent_id}", response_model=AgentMetadataItem)
 def get_agent_details(agent_id: str):
     """Retrieve metadata and capabilities for a specific specialized agent."""
@@ -660,6 +667,8 @@ def run_orchestration(req: OrchestrationRunRequest, db: Session = Depends(get_db
         executive_summary=dossier.get("executive_summary", ""),
         agent_findings=dossier.get("agent_findings", {}),
         consensus=dossier.get("consensus"),
+        telemetry=dossier.get("telemetry"),
+        abstained=dossier.get("abstained"),
         phase1_parallel_ms=dossier.get("phase1_parallel_ms"),
         inter_agent_messages=dossier.get("inter_agent_messages", []),
         orchestrator_metadata=dossier.get("orchestrator_metadata", {})
@@ -1220,10 +1229,17 @@ class EvidenceAgentRequest(_BaseModel):
 
 
 @router.post("/agents/evidence-weighted/{ticker}")
-def evidence_weighted_agents_endpoint(ticker: str, req: EvidenceAgentRequest):
-    """Roadmap Phase 4 evidence-weighted supervisor with abstention."""
-    from backend.app.services.evidence_agents import EvidenceSupervisor
-    return EvidenceSupervisor().run(ticker, query=req.query, features=req.features)
+def evidence_weighted_agents_endpoint(
+    ticker: str,
+    req: EvidenceAgentRequest,
+    db: Session = Depends(get_db),
+):
+    """Roadmap Phase 4 evidence-weighted supervisor with abstention and telemetry."""
+    from backend.app.services.evidence_agents import EvidenceSupervisor, persist_evidence_run
+
+    result = EvidenceSupervisor().run(ticker, query=req.query, features=req.features)
+    persist_evidence_run(db, result)
+    return result
 
 
 class Phase3PredictionRequest(_BaseModel):

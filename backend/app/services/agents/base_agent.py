@@ -6,6 +6,9 @@ from sqlalchemy.orm import Session
 
 logger = logging.getLogger("multi_agent")
 
+VALID_AGENT_STATUSES = {"COMPLETED", "INCOMPLETE", "UNAVAILABLE", "FAILED", "INSUFFICIENT_EVIDENCE"}
+
+
 class AgentContext:
     """
     Shared execution context provided to every specialized AI agent.
@@ -47,7 +50,13 @@ class AgentResult:
         data: Optional[Dict[str, Any]] = None,
         key_insights: Optional[List[str]] = None,
         error: Optional[str] = None,
-        confidence_basis: Optional[str] = None
+        confidence_basis: Optional[str] = None,
+        evidence_quality: Optional[float] = None,
+        data_completeness: Optional[float] = None,
+        data_freshness: Optional[str] = None,
+        freshness_details: Optional[Dict[str, Any]] = None,
+        signal: Optional[float] = None,
+        limitations: Optional[List[str]] = None,
     ):
         self.agent_id = agent_id
         self.agent_name = agent_name
@@ -59,21 +68,74 @@ class AgentResult:
         self.key_insights = key_insights or []
         self.error = error
         self.confidence_basis = confidence_basis
+        if evidence_quality is None:
+            self.evidence_quality = 0.0 if status in {"FAILED", "UNAVAILABLE"} else max(0.0, min(1.0, float(confidence_score)))
+        else:
+            self.evidence_quality = max(0.0, min(1.0, float(evidence_quality)))
+        if data_completeness is None:
+            self.data_completeness = 0.0 if status in {"FAILED", "UNAVAILABLE"} else 1.0
+        else:
+            self.data_completeness = max(0.0, min(1.0, float(data_completeness)))
+        self.data_freshness = data_freshness
+        self.freshness_details = freshness_details
+        self.signal = None if status in {"FAILED", "UNAVAILABLE"} else (
+            max(-1.0, min(1.0, float(signal))) if signal is not None else None
+        )
+        self.limitations = limitations or []
 
     def to_dict(self) -> Dict[str, Any]:
-        return {
+        payload = {
             "agent_id": self.agent_id,
             "agent_name": self.agent_name,
             "status": self.status,
             "confidence_score": round(self.confidence_score, 4),
+            "evidence_quality": round(self.evidence_quality, 4),
+            "data_completeness": round(self.data_completeness, 4),
+            "data_freshness": self.data_freshness,
+            "freshness_details": self.freshness_details,
+            "signal": round(self.signal, 4) if self.signal is not None else None,
             "execution_time_ms": self.execution_time_ms,
             "summary": self.summary,
             "data": self.data,
             "key_insights": self.key_insights,
+            "limitations": self.limitations,
             "error": self.error,
-            "confidence_basis": self.confidence_basis
+            "confidence_basis": self.confidence_basis,
         }
+        payload["schema_valid"] = len(validate_agent_result(payload)) == 0
+        return payload
 
+
+def validate_agent_result(payload: Dict[str, Any]) -> List[str]:
+    """Validate structured contract invariants for an AgentResult dictionary."""
+    required = [
+        "agent_id",
+        "agent_name",
+        "status",
+        "confidence_score",
+        "evidence_quality",
+        "data_completeness",
+        "execution_time_ms",
+        "summary",
+        "data",
+    ]
+    errors = [f"missing:{k}" for k in required if k not in payload]
+    status = payload.get("status")
+    if status not in VALID_AGENT_STATUSES:
+        errors.append(f"invalid:status:{status}")
+    for key in ("confidence_score", "evidence_quality", "data_completeness"):
+        val = payload.get(key)
+        if not isinstance(val, (int, float)) or not 0.0 <= val <= 1.0:
+            errors.append(f"invalid:{key}")
+    sig = payload.get("signal")
+    if sig is not None and (not isinstance(sig, (int, float)) or not -1.0 <= sig <= 1.0):
+        errors.append("invalid:signal")
+    exec_ms = payload.get("execution_time_ms")
+    if not isinstance(exec_ms, (int, float)) or exec_ms < 0:
+        errors.append("invalid:execution_time_ms")
+    if status in {"FAILED", "UNAVAILABLE"} and payload.get("signal") is not None:
+        errors.append("invariant:unavailable_or_failed_must_have_null_signal")
+    return errors
 
 
 def evidence_confidence(
@@ -135,10 +197,14 @@ class BaseAgent(ABC):
                 agent_name=self.name,
                 status="FAILED",
                 confidence_score=0.0,
+                evidence_quality=0.0,
+                data_completeness=0.0,
+                signal=None,
                 execution_time_ms=elapsed_ms,
                 summary=f"Agent encountered an execution failure: {str(e)}",
                 error=str(e),
-                data={"error_details": str(e)}
+                confidence_basis="execution exception — no evidence produced",
+                data={"error_details": str(e)},
             )
 
     @abstractmethod

@@ -1,6 +1,7 @@
 import logging
 from typing import Dict, Any, List, Optional
 from backend.app.services.agents.base_agent import BaseAgent, AgentContext, AgentResult, evidence_confidence
+from backend.app.services.decision_engine import assess_freshness, combine_freshness
 from backend.app.models.market_intelligence import EconomicIndicator
 from backend.app.models.company import Company
 
@@ -37,15 +38,19 @@ class EconomicIntelligenceAgent(BaseAgent):
         indicators = db.query(EconomicIndicator).all()
 
         if not indicators:
-            # Fallback if indicators not yet populated
             return AgentResult(
                 agent_id=self.agent_id,
                 agent_name=self.name,
-                status="COMPLETED",
-                confidence_score=0.50,
+                status="UNAVAILABLE",
+                confidence_score=0.0,
+                evidence_quality=0.0,
+                data_completeness=0.0,
+                signal=None,
+                confidence_basis="zero macroeconomic indicators in database",
                 summary="No live macroeconomic indicators found in database. Market intelligence sync recommended.",
                 key_insights=["Trigger market intelligence synchronization to collect live indicators."],
-                data={"macro_score": 50.0, "regime": "NEUTRAL_BASE"}
+                limitations=["No macroeconomic indicators present; no synthetic score generated."],
+                data={"macro_regime": "UNAVAILABLE", "total_indicators_monitored": 0}
             )
 
         # Categorize indicators
@@ -160,16 +165,55 @@ class EconomicIntelligenceAgent(BaseAgent):
 
         context.set_shared("economic_intelligence", data_payload)
 
+        live_count = sum(1 for i in indicators if "stale" not in (i.source or "").lower())
+        stale_marked = len(indicators) - live_count
+        matched_signals = [
+            any("FED" in i.symbol.upper() or "FUNDS" in i.name.upper() for i in rates),
+            any("10Y" in i.symbol.upper() or "10-YEAR" in i.name.upper() or "^TNX" in i.symbol for i in rates),
+            any("HEADLINE" in i.name.upper() for i in cpi_items),
+            any("CORE" in i.name.upper() for i in cpi_items),
+            any("EUR" in i.symbol.upper() or "EUR / USD" in i.name.upper() for i in fx_items),
+            any("JPY" in i.symbol.upper() or "USD / JPY" in i.name.upper() for i in fx_items),
+            any("INR" in i.symbol.upper() or "USD / INR" in i.name.upper() for i in fx_items),
+            any("OIL" in i.name.upper() or "CRUDE" in i.name.upper() or "CL=F" in i.symbol for i in commodities),
+            any("GOLD" in i.name.upper() or "GC=F" in i.symbol for i in commodities),
+            any("S&P" in i.name.upper() or "^GSPC" in i.symbol for i in indices),
+        ]
+        matched_count = sum(1 for m in matched_signals if m)
+        data_completeness = round(0.55 * min(1.0, live_count / 24.0) + 0.45 * (matched_count / len(matched_signals)), 4)
+        freshness_list = [
+            assess_freshness(i.last_updated, category="macro")
+            for i in indicators
+            if i.last_updated is not None
+        ]
+        freshness_info = combine_freshness(freshness_list, category="macro")
+        live_ratio = live_count / max(1, len(indicators))
+        evidence_quality = round(live_ratio * (0.45 + 0.55 * freshness_info["score"]), 4)
+        agent_status = "INCOMPLETE" if (live_count == 0 or matched_count < 4 or data_completeness < 0.40) else "COMPLETED"
+        directional_signal = max(-1.0, min(1.0, (macro_score - 50.0) / 50.0)) if matched_count >= 4 else None
+        limitations = []
+        if agent_status == "INCOMPLETE":
+            limitations.append(f"Partial macro coverage ({matched_count}/{len(matched_signals)} key metrics matched, {live_count} live).")
+        if stale_marked > 0:
+            limitations.append(f"{stale_marked} macroeconomic indicator(s) marked stale.")
+        if freshness_info.get("stale"):
+            limitations.append(f"Macro indicator timestamps are stale (age {freshness_info.get('age_days')} days).")
+        data_payload["freshness_details"] = freshness_info
+
         return AgentResult(
             agent_id=self.agent_id,
             agent_name=self.name,
-            status="COMPLETED",
-            confidence_score=evidence_confidence(
-                sum(1 for i in indicators if "stale" not in (i.source or "")), 28
-            ),
+            status=agent_status,
+            confidence_score=evidence_confidence(live_count, 28, quality=freshness_info["score"]),
+            evidence_quality=evidence_quality,
+            data_completeness=data_completeness,
+            data_freshness=freshness_info.get("timestamp"),
+            freshness_details=freshness_info,
+            signal=directional_signal,
+            limitations=limitations,
             confidence_basis=(
-                f"{sum(1 for i in indicators if 'stale' not in (i.source or ''))}/28 indicators live, "
-                f"{sum(1 for i in indicators if 'stale' in (i.source or ''))} stale-marked"
+                f"{live_count}/28 indicators live ({matched_count}/{len(matched_signals)} key series matched), "
+                f"{stale_marked} stale-marked, freshness {freshness_info['status']}"
             ),
             summary=summary_text,
             data=data_payload,

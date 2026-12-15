@@ -3,6 +3,7 @@ from typing import Dict, Any, List, Optional
 from backend.app.services.agents.base_agent import (
     BaseAgent, AgentContext, AgentResult, evidence_confidence,
 )
+from backend.app.services.decision_engine import assess_freshness, combine_freshness
 from backend.app.models.company import Company
 from backend.app.models.market_intelligence import EconomicIndicator
 from backend.app.models.structured_metrics import StructuredMetric
@@ -120,13 +121,37 @@ class IndustryIntelligenceAgent(BaseAgent):
             moat_score is not None,
             sector is not None,
         ])
-        confidence = evidence_confidence(
-            present, 3, quality=0.7 if proxy_stale else 1.0
+        data_completeness = round(present / 3.0, 4)
+        freshness_parts = []
+        if proxy and proxy.last_updated:
+            freshness_parts.append(assess_freshness(proxy.last_updated, category="market_price"))
+        if latest and latest.period_end_date:
+            freshness_parts.append(assess_freshness(latest.period_end_date, category="financial_filing"))
+        freshness_info = combine_freshness(freshness_parts, category="market_price")
+        quality_factor = (0.65 if proxy_stale else 1.0) * (0.45 + 0.55 * freshness_info["score"])
+        evidence_quality = round((0.40 + 0.60 * (len(moat_inputs) / 4.0)) * quality_factor, 4) if (proxy_growth_pct is not None or moat_score is not None) else 0.0
+        confidence = evidence_confidence(present, 3, quality=evidence_quality if evidence_quality > 0 else 0.3)
+        if proxy_growth_pct is None and moat_score is None:
+            agent_status = "UNAVAILABLE"
+        elif present < 2:
+            agent_status = "INCOMPLETE"
+        else:
+            agent_status = "COMPLETED"
+        directional_signal = (
+            max(-1.0, min(1.0, (industry_health_score - 50.0) / 50.0))
+            if industry_health_score is not None else None
         )
+        limitations = []
+        if proxy is None:
+            limitations.append("Sector ETF growth proxy unavailable.")
+        if moat_score is None:
+            limitations.append("Company financials missing for moat heuristic.")
+        if freshness_info.get("stale"):
+            limitations.append(f"Industry proxy or company metrics are stale ({freshness_info.get('age_days')} days).")
         basis = (
             f"{present}/3 evidence inputs present "
             f"(sector proxy {'stale' if proxy_stale else 'live' if proxy else 'missing'}, "
-            f"moat inputs {len(moat_inputs)}/4)"
+            f"moat inputs {len(moat_inputs)}/4, freshness {freshness_info['status']})"
         )
 
         insights = [
@@ -167,12 +192,19 @@ class IndustryIntelligenceAgent(BaseAgent):
             },
             "industry_health_score": industry_health_score,
         }
+        data_payload["freshness_details"] = freshness_info
         context.set_shared("industry_intelligence", data_payload)
         return AgentResult(
             agent_id=self.agent_id,
             agent_name=self.name,
-            status="COMPLETED",
+            status=agent_status,
             confidence_score=confidence,
+            evidence_quality=evidence_quality,
+            data_completeness=data_completeness,
+            data_freshness=freshness_info.get("timestamp"),
+            freshness_details=freshness_info,
+            signal=directional_signal,
+            limitations=limitations,
             confidence_basis=basis,
             summary=summary_text,
             data=data_payload,
