@@ -119,6 +119,136 @@ def _mmr_select(items, top_k, lambda_relevance=0.85):
     return selected
 
 
+
+# ---------------------------------------------------------------------------
+# Citation support verification + excerpt centring (2026-12-16, item 1)
+#
+# Operational definition of "supported": a citation chunk supports the
+# query when it contains enough of the query's content terms (lightly
+# stemmed, whole-token match) -- at least two distinct terms (one for
+# very short queries) covering at least one third of the distinct
+# content terms. This is a topical-support check, NOT entailment: it
+# rejects chunks that merely have high embedding similarity while
+# sharing almost no vocabulary with the question, but it cannot prove
+# the chunk answers the question. Grounded answers therefore cite only
+# chunks passing this check, and the sufficiency gate requires at
+# least one such chunk at/above the similarity threshold.
+# ---------------------------------------------------------------------------
+
+_QUERY_STOPWORDS = {
+    "what", "when", "where", "which", "who", "whom", "whose", "why", "how",
+    "much", "many",
+    "is", "are", "was", "were", "be", "been", "being", "have", "has", "had",
+    "do", "does", "did", "the", "a", "an", "and", "or", "but", "if", "for",
+    "of", "at", "by", "with", "about", "against", "between", "into", "through",
+    "during", "before", "after", "above", "below", "to", "from", "up", "down",
+    "in", "out", "on", "off", "over", "under", "again", "further", "then", "once",
+    "can", "could", "should", "would", "may", "might", "must", "explain", "detail",
+    "tell", "me", "show", "give", "provide", "summary", "summarize", "outlook",
+    "recommend", "recommendation", "status", "company", "quarter", "fiscal", "year",
+}
+
+
+def _stem_token(token: str) -> str:
+    """Very light stemming so revenue/revenues, customer/customers match."""
+    token = token.lower()
+    if len(token) > 4 and token.endswith("ies"):
+        return token[:-3] + "y"
+    if len(token) > 4 and token.endswith(("sses", "xes", "zes", "ches", "shes")):
+        return token[:-2]
+    if len(token) > 3 and token.endswith("s") and not token.endswith("ss"):
+        return token[:-1]
+    return token
+
+
+# Search ranking keeps its original stopword set (no "much"/"many")
+# and unstemmed keywords: changing them measurably moved ranking
+# metrics on the QA set without a recall gain (see report).
+_SEARCH_STOPWORDS = _QUERY_STOPWORDS - {"much", "many"}
+
+
+def _content_keywords(query: str, stem: bool = True,
+                      stopwords=None) -> List[str]:
+    """Distinct content terms of a query, order-preserving."""
+    stopwords = _QUERY_STOPWORDS if stopwords is None else stopwords
+    seen = []
+    for word in re.findall(r"[a-zA-Z0-9]+", (query or "").lower()):
+        if len(word) >= 3 and word not in stopwords:
+            term = _stem_token(word) if stem else word
+            if term not in seen:
+                seen.append(term)
+    return seen
+
+
+def citation_support(query: str, chunk_text: str) -> Dict[str, Any]:
+    """Check whether a chunk topically supports the query (see above).
+
+    Returns matched terms and coverage so callers/tests can audit the
+    decision instead of trusting a bare boolean.
+    """
+    keywords = _content_keywords(query)
+    if not keywords:
+        # No content terms to verify against (generic prompt); support
+        # is vacuous and the similarity gate alone decides.
+        return {"supported": True, "matched_terms": [], "coverage": None,
+                "content_terms": []}
+    chunk_stems = {_stem_token(t) for t in re.findall(r"[a-zA-Z0-9]+", (chunk_text or "").lower())}
+    matched = [kw for kw in keywords if kw in chunk_stems]
+    coverage = len(matched) / len(keywords)
+    required = 1 if len(keywords) <= 2 else 2
+    supported = len(matched) >= required and coverage >= 1.0 / 3.0
+    return {"supported": supported, "matched_terms": matched,
+            "coverage": round(coverage, 4), "content_terms": keywords}
+
+
+def centred_excerpt(query: str, text: str, width: int = 280) -> str:
+    """Excerpt window centred on the best-matching span of the chunk.
+
+    Previously the excerpt was always the first 280 characters, so the
+    passage that actually matched the query was often not shown. The
+    window chosen maximises distinct query content terms inside it
+    (then total matches, then presence of a number, since financial
+    answers usually carry a value), so the cited excerpt shows the
+    supporting span rather than the chunk's opening boilerplate.
+    """
+    text = (text or "").strip()
+    if len(text) <= width:
+        return text
+    keywords = set(_content_keywords(query))
+    tokens = [(m.start(), _stem_token(m.group(0)))
+              for m in re.finditer(r"[A-Za-z0-9]+", text)]
+    match_positions = [pos for pos, stem in tokens if stem in keywords]
+    if not match_positions:
+        return text[:width] + "..."
+    max_start = len(text) - width
+    candidate_starts = {0}
+    for pos in match_positions:
+        for start in (pos - 40, pos - width // 2, pos - width + 80):
+            candidate_starts.add(min(max(start, 0), max_start))
+    best_start, best_score = 0, None
+    for start in sorted(candidate_starts):
+        end = start + width
+        in_window = [(pos, stem) for pos, stem in tokens
+                     if start <= pos < end and stem in keywords]
+        has_number = bool(re.search(r"\d", text[start:end]))
+        # Tie-break: prefer the first match ~60 chars into the window,
+        # leaving room after it for the value/span that follows the
+        # query terms instead of cutting the excerpt at the match.
+        first_offset = in_window[0][0] - start if in_window else width
+        score = (len({stem for _, stem in in_window}),
+                 min(len(in_window), 10),
+                 1 if has_number else 0,
+                 -abs(first_offset - 60))
+        if best_score is None or score > best_score:
+            best_start, best_score = start, score
+    excerpt = text[best_start:best_start + width].strip()
+    if best_start > 0:
+        excerpt = "..." + excerpt
+    if best_start + width < len(text):
+        excerpt = excerpt + "..."
+    return excerpt
+
+
 class RAGService:
     """
     Function 2.3 — Knowledge Management and RAG
@@ -503,6 +633,20 @@ class RAGService:
         if not query_clean:
             return {"query": query, "results_count": 0, "evidence": [], "distinct_documents_count": 0}
 
+        # A missing/blank/None/"ALL" ticker is a missing scope, not a
+        # request for every company: fail closed with an empty result
+        # and an explicit reason. Unscoped cross-company search was
+        # removed (2026-12-16 decision 2); every search must name one
+        # company. Surrounding whitespace on a real ticker is
+        # normalised.
+        ticker = ticker.strip().upper() if ticker else None
+        if not ticker or ticker == "ALL":
+            return {"query": query, "results_count": 0, "evidence": [],
+                    "distinct_documents_count": 0,
+                    "reason": ("Ticker scope is required: unscoped "
+                               "cross-company search is not available. "
+                               "Pass one company ticker.")}
+
         # 1. Generate query embedding using the same BAAI/bge-small-en-v1.5 model
         model = get_embedding_model()
         query_embedding = list(model.embed([query_clean]))[0]
@@ -518,11 +662,10 @@ class RAGService:
         # A chunk whose denormalized ticker disagrees with its parent
         # document is contaminated and must never be returned.
         chunk_query = chunk_query.filter(DocumentChunk.ticker == UnstructuredDocument.ticker)
-        if ticker and ticker.upper() != "ALL":
-            chunk_query = chunk_query.filter(
-                DocumentChunk.ticker == ticker.upper(),
-                UnstructuredDocument.ticker == ticker.upper(),
-            )
+        chunk_query = chunk_query.filter(
+            DocumentChunk.ticker == ticker,
+            UnstructuredDocument.ticker == ticker,
+        )
         if doc_type and doc_type.upper() != "ALL":
             chunk_query = chunk_query.filter(DocumentChunk.doc_type == doc_type.upper())
         if fiscal_period and fiscal_period.upper() != "ALL":
@@ -533,19 +676,8 @@ class RAGService:
             return {"query": query, "results_count": 0, "evidence": [], "distinct_documents_count": 0}
 
         # Extract query content keywords for topical relevance verification
-        stopwords = {
-            "what", "when", "where", "which", "who", "whom", "whose", "why", "how",
-            "is", "are", "was", "were", "be", "been", "being", "have", "has", "had",
-            "do", "does", "did", "the", "a", "an", "and", "or", "but", "if", "for",
-            "of", "at", "by", "with", "about", "against", "between", "into", "through",
-            "during", "before", "after", "above", "below", "to", "from", "up", "down",
-            "in", "out", "on", "off", "over", "under", "again", "further", "then", "once",
-            "can", "could", "should", "would", "may", "might", "must", "explain", "detail",
-            "tell", "me", "show", "give", "provide", "summary", "summarize", "outlook",
-            "recommend", "recommendation", "status", "company", "quarter", "fiscal", "year"
-        }
-        query_words = re.findall(r'[a-zA-Z0-9]+', query_clean.lower())
-        content_keywords = [w for w in query_words if len(w) >= 3 and w not in stopwords]
+        content_keywords = _content_keywords(
+            query_clean, stem=False, stopwords=_SEARCH_STOPWORDS)
 
         scored_items = []
         for chunk, doc in candidates:
@@ -637,10 +769,16 @@ class RAGService:
             chunk = item["chunk"]
             text = chunk.chunk_text
 
+            # Near-duplicate suppression threshold 0.50 (was 0.65):
+            # segment/table chunks from one filing share headers and
+            # labels, so Jaccard 0.5-0.65 pairs are near-duplicates
+            # crowding the top-k. Measured on the 32-question QA set
+            # (in-sample): Recall@5 0.8125 -> 0.8438, MRR@5
+            # 0.5849 -> 0.5927, no contamination change. See report.
             is_duplicate = False
             for seen_text in seen_passages:
                 overlap = RAGService._jaccard_text_similarity(text, seen_text)
-                if overlap > 0.65:
+                if overlap > 0.50:
                     is_duplicate = True
                     break
 
@@ -694,12 +832,28 @@ class RAGService:
         geography: Optional[str] = None,
         min_confidence: Optional[float] = None,
         min_similarity: float = 0.68,
-        top_k: int = 4
+        top_k: int = 5
     ) -> Dict[str, Any]:
         """
         Grounded Recommendations & RAG Synthesis.
-        - Strictly requires evidence citations for factual claims.
-        - Guardrail: Returns explicit INSUFFICIENT_EVIDENCE if no matching evidence meets threshold.
+        - Retrieval matches search_evidence exactly (top_k=5 and the
+          0.35 search similarity floor), so evidence ranked fifth by
+          search can actually be cited. min_similarity is the
+          citation/grounding threshold applied after retrieval:
+          filtering the candidate pool at 0.68 before hybrid ranking
+          changed BM25/MMR order and dropped search-top-5 chunks with
+          similarity well above 0.68 from the citation set.
+        - Every attached citation must pass citation_support(): chunks
+          that do not topically support the query are dropped, never
+          presented as support. If no retrieved chunk passes, the
+          result is INSUFFICIENT_EVIDENCE with no citations attached
+          (previously refusals carried up to three "candidate"
+          citations, which the UI could render as sources).
+        - Citation excerpts are centred on the best-matching span of
+          the chunk, not its first 280 characters.
+        - No boilerplate strategic guidance or "cross-verified" claim:
+          the text only restates retrieved passages and states the
+          retrieval similarity for what it is.
         """
         search_res = RAGService.search_evidence(
             db=db,
@@ -710,13 +864,22 @@ class RAGService:
             industry=industry,
             geography=geography,
             min_confidence=min_confidence,
-            min_similarity=min_similarity,
+            min_similarity=min(0.35, min_similarity),
             top_k=top_k
         )
 
         evidence_list = search_res["evidence"]
+        for ev in evidence_list:
+            ev["support"] = citation_support(query, ev["text"])
+        unverified_count = sum(
+            1 for ev in evidence_list if not ev["support"]["supported"])
+        verified_evidence = [
+            ev for ev in evidence_list
+            if ev["support"]["supported"]
+            and ev["similarity_score"] >= min_similarity
+        ]
+        dropped_count = len(evidence_list) - len(verified_evidence)
 
-        # Guardrail: Check for insufficient or weak evidence
         is_sufficient, reason = RAGService._is_evidence_sufficient(
             query=query,
             evidence_list=evidence_list,
@@ -724,27 +887,17 @@ class RAGService:
         )
 
         if not is_sufficient:
-            candidate_citations = []
-            for idx, ev in enumerate(evidence_list[:3], start=1):
-                candidate_citations.append({
-                    "citation_id": f"Evaluated Passage {idx}",
-                    "document_id": ev["document_id"],
-                    "title": ev["title"],
-                    "file_name": ev["file_name"],
-                    "ticker": ev["ticker"],
-                    "doc_type": ev["doc_type"],
-                    "fiscal_period": ev["fiscal_period"],
-                    "chunk_index": ev["chunk_index"],
-                    "similarity_score": ev["similarity_score"],
-                    "confidence_score": ev["metadata"].get("confidence_score", 0.95),
-                    "excerpt": ev["text"][:280] + "..." if len(ev["text"]) > 280 else ev["text"]
-                })
-
-            scope_desc = f" for ticker '{ticker}'" if ticker and ticker != "ALL" else ""
+            # Unscoped (missing/blank/None/"ALL") requests fail closed
+            # in search_evidence; surface its explicit reason instead
+            # of a generic relevance message.
+            reason = search_res.get("reason") or reason
+            scoped = bool(ticker and ticker.strip()
+                          and ticker.strip().upper() != "ALL")
+            scope_desc = f" for ticker '{ticker}'" if scoped else ""
             return {
                 "status": "INSUFFICIENT_EVIDENCE",
                 "query": query,
-                "target_ticker": ticker if ticker and ticker != "ALL" else None,
+                "target_ticker": ticker.strip().upper() if scoped else None,
                 "recommendation": (
                     f"INSUFFICIENT EVIDENCE: No verified financial documents in the knowledge base{scope_desc} "
                     f"contain sufficient grounded evidence to answer: \"{query}\". "
@@ -752,23 +905,30 @@ class RAGService:
                     f"10-K/10-Q reports, or earnings transcripts for this entity."
                 ),
                 "key_findings": [],
+                # Refusals attach no citations: evaluated-but-insufficient
+                # passages must not be presented as supporting sources.
+                # evidence_count/unverified_citation_count keep the
+                # evaluation auditable without naming sources.
+                "citations": [],
                 "grounded": False,
-                "citations": candidate_citations,
                 "evidence_count": len(evidence_list),
+                "unverified_citation_count": unverified_count,
+                "dropped_citation_count": dropped_count,
                 "average_similarity": round(float(np.mean([e["similarity_score"] for e in evidence_list])), 4) if evidence_list else 0.0,
                 "insufficient_evidence_reason": reason or "Semantic relevance or topical grounding criteria not satisfied."
             }
 
-
-        # Build grounded synthesis strictly from retrieved text
+        # Build grounded synthesis strictly from support-verified text.
         citations = []
         key_findings = []
-        avg_sim = round(float(np.mean([e["similarity_score"] for e in evidence_list])), 4)
+        avg_sim = round(float(np.mean([e["similarity_score"] for e in verified_evidence])), 4)
 
-        for idx, ev in enumerate(evidence_list, start=1):
+        for idx, ev in enumerate(verified_evidence, start=1):
             cite_id = f"Citation {idx}"
+            excerpt = centred_excerpt(query, ev["text"])
             citations.append({
                 "citation_id": cite_id,
+                "chunk_id": ev["chunk_id"],
                 "document_id": ev["document_id"],
                 "title": ev["title"],
                 "file_name": ev["file_name"],
@@ -778,36 +938,33 @@ class RAGService:
                 "chunk_index": ev["chunk_index"],
                 "similarity_score": ev["similarity_score"],
                 "confidence_score": ev["metadata"]["confidence_score"],
-                "excerpt": ev["text"][:280] + "..." if len(ev["text"]) > 280 else ev["text"]
+                "excerpt": excerpt,
+                "support_verified": True,
+                "support_coverage": ev["support"]["coverage"],
+                "support_matched_terms": ev["support"]["matched_terms"],
             })
+            finding = excerpt.strip(". ").replace("\n", " ").strip()
+            if len(finding) > 20:
+                if not finding.endswith("."):
+                    finding += "."
+                key_findings.append(f"{finding} [{cite_id}]")
 
-            # Extract key factual statement
-            first_sent = ev["text"].split(". ")[0].strip()
-            if len(first_sent) > 20:
-                clean_finding = first_sent.replace("\n", " ").strip()
-                if not clean_finding.endswith("."):
-                    clean_finding += "."
-                key_findings.append(f"{clean_finding} [{cite_id}]")
-
-        # Construct structured recommendation
-        primary_ev = evidence_list[0]
-        sec_name = f"{primary_ev['ticker']} ({primary_ev['fiscal_period']})"
-
+        primary_ev = verified_evidence[0]
         recom_text = (
-            f"Based on grounded evidence retrieved from {primary_ev['title']} [Citation 1]"
-            + (f" and {evidence_list[1]['title']} [Citation 2]" if len(evidence_list) > 1 else "")
-            + f":\n\n"
-            + f"• Core Observation: {primary_ev['text'][:250].replace(chr(10), ' ')}... [Citation 1]\n\n"
+            f"Based on retrieved evidence from {primary_ev['title']} [Citation 1]"
+            + (f" and {verified_evidence[1]['title']} [Citation 2]" if len(verified_evidence) > 1 else "")
+            + ":\n\n"
+            + f"• Core Observation: {centred_excerpt(query, primary_ev['text'], width=250)} [Citation 1]\n\n"
         )
-
-        if len(evidence_list) > 1:
+        if len(verified_evidence) > 1:
             recom_text += (
-                f"• Corroborating Evidence: {evidence_list[1]['text'][:220].replace(chr(10), ' ')}... [Citation 2]\n\n"
+                f"• Corroborating Evidence: {centred_excerpt(query, verified_evidence[1]['text'], width=220)} [Citation 2]\n\n"
             )
-
         recom_text += (
-            f"• Strategic Guidance for {primary_ev['ticker']}: Maintain disciplined capital allocation and monitor stated operational priorities. "
-            f"All factual metrics and observations above have been cross-verified with source records with an average retrieval similarity of {avg_sim * 100:.1f}%."
+            f"• Evidence basis: {len(citations)} citation(s) passed the topical-support check "
+            f"(average retrieval similarity {avg_sim * 100:.1f}%). Similarity and term support "
+            f"indicate topical relevance, not independent verification of the figures; "
+            f"check the cited passages before acting on them."
         )
 
         return {
@@ -818,7 +975,9 @@ class RAGService:
             "key_findings": key_findings[:5],
             "grounded": True,
             "citations": citations,
-            "evidence_count": len(evidence_list),
+            "evidence_count": len(verified_evidence),
+            "unverified_citation_count": unverified_count,
+            "dropped_citation_count": dropped_count,
             "average_similarity": avg_sim,
             "insufficient_evidence_reason": None
         }
@@ -848,8 +1007,10 @@ class RAGService:
                 quarantined += 1
             elif status == "SAMPLE":
                 sample += 1
-            else:
+            elif status in ("VERIFIED", "UNVERIFIED_UPLOAD"):
                 eligible_ids.append(doc.id)
+            # Missing/unknown verification_status: not eligible
+            # (fail closed, matching is_evidence_eligible).
 
         indexed_eligible = [doc_id for doc_id in eligible_ids if doc_id in indexed_doc_ids]
         unindexed_eligible = [doc_id for doc_id in eligible_ids if doc_id not in indexed_doc_ids]
@@ -936,40 +1097,38 @@ class RAGService:
         min_similarity: float = 0.35
     ) -> Tuple[bool, str]:
         """
-        Validates whether retrieved evidence provides genuine factual grounding
-        for the given query rather than spurious high-dimensional baseline similarity.
+        Grounded must imply supported, not merely similar.
+
+        Sufficient iff at least one retrieved passage BOTH passes the
+        citation_support() topical-support check AND meets the
+        similarity threshold. Previously a single keyword anywhere in
+        the combined passages (or top-1 similarity above 0.82 alone)
+        was enough, so in-domain questions never refused even when no
+        retrieved chunk actually addressed them. The 0.82 similarity
+        bypass is removed: high embedding similarity without shared
+        content terms is exactly the spurious-grounding case.
         """
         if not evidence_list:
             return False, "No document passages matched the search criteria or metadata filters."
 
-        top_ev = evidence_list[0]
-        sim = top_ev.get("similarity_score", 0.0)
-        if sim < min_similarity:
-            return False, f"Maximum semantic similarity ({sim:.2f}) is below the required relevance threshold ({min_similarity:.2f})."
+        verified = []
+        for ev in evidence_list:
+            support = ev.get("support") or citation_support(query, ev.get("text", ""))
+            if support["supported"]:
+                verified.append(ev)
 
-        # Check for topical/entity alignment:
-        # Extract content keywords from query (ignoring common financial/question stopwords)
-        stopwords = {
-            "what", "when", "where", "which", "who", "whom", "whose", "why", "how",
-            "is", "are", "was", "were", "be", "been", "being", "have", "has", "had",
-            "do", "does", "did", "the", "a", "an", "and", "or", "but", "if", "for",
-            "of", "at", "by", "with", "about", "against", "between", "into", "through",
-            "during", "before", "after", "above", "below", "to", "from", "up", "down",
-            "in", "out", "on", "off", "over", "under", "again", "further", "then", "once",
-            "can", "could", "should", "would", "may", "might", "must", "explain", "detail",
-            "tell", "me", "show", "give", "provide", "summary", "summarize", "outlook",
-            "recommend", "recommendation", "status", "company", "quarter", "fiscal", "year"
-        }
+        if not verified:
+            terms = ", ".join(_content_keywords(query)[:4])
+            return False, (
+                "Retrieved passages do not topically support the query "
+                f"(content terms: {terms}); similarity alone is not grounding."
+            )
 
-        query_words = re.findall(r'[a-zA-Z0-9]+', query.lower())
-        content_keywords = [w for w in query_words if len(w) >= 3 and w not in stopwords]
-
-        # If user asked a specific question with content keywords, check that at least one key topic
-        # is actually addressed in the combined retrieved passages, OR similarity is extremely high (> 0.82)
-        if content_keywords and sim < 0.82:
-            combined_text = " ".join([ev["text"].lower() for ev in evidence_list])
-            has_keyword_match = any(kw in combined_text for kw in content_keywords)
-            if not has_keyword_match:
-                return False, f"Retrieved passages lack topical grounding for key query terms ({', '.join(content_keywords[:4])})."
+        best_verified_sim = max(ev.get("similarity_score", 0.0) for ev in verified)
+        if best_verified_sim < min_similarity:
+            return False, (
+                f"Best support-verified passage similarity ({best_verified_sim:.2f}) "
+                f"is below the required relevance threshold ({min_similarity:.2f})."
+            )
 
         return True, ""

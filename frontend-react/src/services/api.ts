@@ -54,11 +54,12 @@ export const syncMarketNews = async () => (await api.post('/api/market-intellige
 export const fetchImpactMatrix = async () => (await api.get('/api/market-intelligence/impact-matrix')).data;
 
 export const fetchRagStatus = async () => (await api.get('/api/rag/status')).data;
-export const ragSearch = async (query: string, ticker?: string, top_k: number = 5) =>
+// Ticker scope is required: unscoped cross-company RAG search is not available.
+export const ragSearch = async (query: string, ticker: string, top_k: number = 5) =>
   (await api.post('/api/rag/search', { query, ticker, top_k })).data;
 export const ragRepair = async (apply: boolean, index: boolean, sec_tickers: string[] = []) =>
   (await api.post('/api/rag/repair', { apply, index, sec_tickers })).data;
-export const ragRecommend = async (query: string, ticker?: string) =>
+export const ragRecommend = async (query: string, ticker: string) =>
   (await api.post('/api/rag/recommend', { query, ticker })).data;
 export const ragIndexAll = async () => (await api.post('/api/rag/index-all')).data;
 

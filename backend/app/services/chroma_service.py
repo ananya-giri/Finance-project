@@ -148,32 +148,46 @@ class ChromaService:
     def search_similar(
         query: str,
         ticker: Optional[str] = None,
-        n_results: int = 5
+        n_results: int = 5,
+        min_similarity: float = 0.35
     ) -> Dict[str, Any]:
         """
         Cosine similarity search over the 'financial_documents' collection.
 
         Args:
             query: Natural language search query
-            ticker: Optional company ticker to filter results
+            ticker: Company ticker to filter results. A missing,
+                blank, None or "ALL" ticker fails closed (empty
+                result with reason): unscoped cross-company search
+                was removed (2026-12-16 decision 2), matching
+                RAGService.search_evidence.
             n_results: Number of top results to return
+            min_similarity: Relevance floor (cosine similarity).
+                Previously the nearest n chunks were returned however
+                irrelevant; the default matches rag_service's search
+                floor (0.35). Note Chroma uses a different embedding
+                model (all-MiniLM-L6-v2) than rag_service
+                (bge-small-en-v1.5), so the same numeric floor is a
+                consistency choice, not a calibrated equivalence.
 
         Returns:
             Dict with 'results' list of matching chunks with metadata and distances
         """
+        ticker = ticker.strip().upper() if ticker else None
+        if not ticker or ticker == "ALL":
+            return {"query": query, "ticker_filter": None, "results": [],
+                    "total_found": 0,
+                    "reason": ("Ticker scope is required: unscoped "
+                               "cross-company search is not available. "
+                               "Pass one company ticker.")}
         try:
             collection = _get_financial_docs_collection()
 
-            where_filter = None
-            if ticker and ticker.upper() != "ALL":
-                where_filter = {"ticker": ticker.upper()}
-
             query_kwargs: Dict[str, Any] = {
                 "query_texts": [query],
-                "n_results": min(n_results, max(1, collection.count()))
+                "n_results": min(n_results, max(1, collection.count())),
+                "where": {"ticker": ticker},
             }
-            if where_filter:
-                query_kwargs["where"] = where_filter
 
             if collection.count() == 0:
                 return {"query": query, "results": [], "total_found": 0}
@@ -190,13 +204,17 @@ class ChromaService:
                 meta = meta or {}
                 # Cross-company isolation + quarantine, enforced again here
                 # in case stale chunks predate the repair.
+                # Fail closed on missing/unknown verification status,
+                # matching document_quality.is_evidence_eligible.
                 status = str(meta.get("verification_status", "")).upper()
-                if status.startswith("QUARANTINED") or status == "SAMPLE":
+                if status not in ("VERIFIED", "UNVERIFIED_UPLOAD"):
                     continue
-                if ticker and ticker.upper() != "ALL" and str(meta.get("ticker", "")).upper() != ticker.upper():
+                if str(meta.get("ticker", "")).upper() != ticker:
                     continue
                 # ChromaDB cosine distance: similarity = 1 - distance
                 similarity = round(1.0 - float(dist), 4)
+                if similarity < min_similarity:
+                    continue
                 results.append({
                     "id": rid,
                     "text": doc_text,
@@ -207,7 +225,7 @@ class ChromaService:
 
             return {
                 "query": query,
-                "ticker_filter": ticker.upper() if ticker else None,
+                "ticker_filter": ticker,
                 "results": results,
                 "total_found": len(results)
             }

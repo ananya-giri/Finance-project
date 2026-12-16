@@ -215,8 +215,20 @@ def classification_metrics(y, prob):
     }
 
 
+def apply_calibrator(calibrator, raw_probability):
+    """Apply a fitted Platt calibrator to raw positive-class probabilities."""
+    raw = np.asarray(raw_probability, dtype=float).reshape(-1, 1)
+    return calibrator.predict_proba(raw)[:, 1]
+
+
 def calibrated_probability(name, model, train, test, candidates):
-    """Fit base model before final train year; Platt-calibrate on that year."""
+    """Fit base model before final train year; Platt-calibrate on that year.
+
+    Returns (calibrated_probability, raw_probability, pipeline, calibrator).
+    The calibrator is part of the model: callers that persist or serve the
+    pipeline must persist/apply it too, otherwise the served probabilities
+    are the uncalibrated ones and do not match the reported metrics.
+    """
     periods = sorted(train["Macro Quarter"].unique())
     calibration_periods = set(periods[-4:])
     base_train = train[~train["Macro Quarter"].isin(calibration_periods)]
@@ -230,26 +242,58 @@ def calibrated_probability(name, model, train, test, candidates):
     test_prob_raw = pipe.predict_proba(test)[:, 1]
     calibrator = LogisticRegression(max_iter=1000)
     calibrator.fit(cal_prob.reshape(-1, 1), calibration["Y_Profit_Up_nextQ"].astype(int))
-    return calibrator.predict_proba(test_prob_raw.reshape(-1, 1))[:, 1], test_prob_raw, pipe
+    return apply_calibrator(calibrator, test_prob_raw), test_prob_raw, pipe, calibrator
+
+
+def select_final_classifier(classification: pd.DataFrame) -> str:
+    """Select the profit-up classifier from the calibrated comparison.
+
+    Criterion: lowest mean Brier score across folds among calibrated rows
+    (the probabilities that would actually be served); ties broken by higher
+    mean ROC-AUC, then model name for determinism.
+    """
+    calibrated = classification[classification["calibrated"] == True]  # noqa: E712
+    if calibrated.empty:
+        raise ValueError("No calibrated classification rows to select from")
+    summary = (calibrated.groupby("model")[["Brier", "ROC_AUC"]].mean()
+               .reset_index()
+               .sort_values(["Brier", "ROC_AUC", "model"],
+                            ascending=[True, False, True]))
+    return str(summary.iloc[0]["model"])
 
 
 def evaluate_classification(data, candidates):
+    """Return (fold metrics, per-row out-of-fold probabilities)."""
     work = data.dropna(subset=["Y_Profit_Up_nextQ"]).copy()
-    rows = []
+    rows, probability_frames = [], []
     for fold, (train_end, test_start, test_end) in enumerate(FOLDS, 1):
         train, test = purged_time_split(work, train_end, test_start, test_end)
         y = test["Y_Profit_Up_nextQ"].astype(int).to_numpy()
-        base_rate = np.full(len(test), train["Y_Profit_Up_nextQ"].mean())
+        base_rate_value = float(train["Y_Profit_Up_nextQ"].mean())
+        base_rate = np.full(len(test), base_rate_value)
         rows.append({"fold": fold, "model": "BaseRate", "calibrated": False,
                      "n_test": len(test), **classification_metrics(y, base_rate)})
         for name, model in classifiers().items():
-            prob, raw, _ = calibrated_probability(name, model, train, test, candidates)
+            prob, raw, _, _ = calibrated_probability(name, model, train, test, candidates)
             rows.append({"fold": fold, "model": name, "calibrated": False,
                          "n_test": len(test), **classification_metrics(y, raw)})
             rows.append({"fold": fold, "model": name, "calibrated": True,
                          "n_test": len(test), **classification_metrics(y, prob)})
+            probability_frames.append(pd.DataFrame({
+                "fold": fold,
+                "model": name,
+                "row_key": test["row_key"].to_numpy(),
+                "Ticker": test["Ticker"].to_numpy(),
+                "Macro Quarter": test["Macro Quarter"].to_numpy(),
+                "label_profit_up": y,
+                "probability_raw": raw,
+                "probability_calibrated": prob,
+                "base_rate_probability": base_rate,
+            }))
             print("profit_up", fold, name, round(rows[-1]["ROC_AUC"], 4), flush=True)
-    return pd.DataFrame(rows)
+    probabilities = (pd.concat(probability_frames, ignore_index=True)
+                     if probability_frames else pd.DataFrame())
+    return pd.DataFrame(rows), probabilities
 
 
 def evaluate_heldout(data, candidates, best_models):
@@ -327,7 +371,8 @@ def save_shap(pipe, test, output_dir: Path):
         return {"status": "failed", "error": f"{type(exc).__name__}: {exc}"}
 
 
-def train_final_artifacts(data, candidates, best_models, artifact_dir: Path, dataset_version: str):
+def train_final_artifacts(data, candidates, best_models, artifact_dir: Path, dataset_version: str,
+                          best_classifier: str = "HistGradientBoosting"):
     artifact_dir.mkdir(parents=True, exist_ok=True)
     metadata = {}
     # Final candidate uses feature quarters through 2024-Q3 so targets end 2024-Q4.
@@ -348,19 +393,31 @@ def train_final_artifacts(data, candidates, best_models, artifact_dir: Path, dat
             "target_transform": "signed_log1p" if spec["kind"] == "level" else "fold_capped",
             "cap": cap, "seed": SEED,
         }
-    # Profit-up final calibrated model.
+    # Profit-up final calibrated model. The classifier is the winner of the
+    # calibrated fold comparison (select_final_classifier), and the Platt
+    # calibrator is persisted inside the artifact so serving applies exactly
+    # the calibration the reported metrics were computed with.
     work = final.dropna(subset=["Y_Profit_Up_nextQ"])
-    _, _, pipe = calibrated_probability(
-        "HistGradientBoosting", classifiers()["HistGradientBoosting"], work, work.iloc[:1], candidates)
+    calibration_periods = sorted(work["Macro Quarter"].unique())[-4:]
+    _, _, pipe, calibrator = calibrated_probability(
+        best_classifier, classifiers()[best_classifier], work, work.iloc[:1], candidates)
+    calibration_info = {
+        "method": "Platt (logistic regression on raw probability)",
+        "calibration_periods": [str(p) for p in calibration_periods],
+        "calibrator_persisted": True,
+        "selection_criterion": "lowest mean calibrated Brier across purged folds",
+    }
     path = artifact_dir / "profit_up.joblib"
-    joblib.dump({"pipeline": pipe, "target": "profit_up", "kind": "classification",
+    joblib.dump({"pipeline": pipe, "calibrator": calibrator,
+                 "target": "profit_up", "kind": "classification",
                  "features": model_feature_columns(candidates),
-                 "calibration": "Platt on final four training quarters; calibrator not persisted in Phase 3 candidate"}, path)
+                 "calibration": calibration_info}, path)
     metadata["profit_up"] = {
-        "model": "HistGradientBoosting", "artifact": path.name,
+        "model": best_classifier, "artifact": path.name,
         "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
         "training_rows": int(len(work)), "training_feature_max": "2024-Q3",
         "training_target_max": "2024-Q4", "dataset_version": dataset_version, "seed": SEED,
+        "calibration": calibration_info,
     }
     (artifact_dir / "metadata.json").write_text(json.dumps(metadata, indent=2, default=str) + "\n")
     return metadata
@@ -393,11 +450,14 @@ def main():
         part = summary[(summary.target == target) & summary.model.isin(model_names)].sort_values("MAE")
         best_models[target] = part.iloc[0]["model"]
 
-    classification = evaluate_classification(data, candidates)
+    classification, oof_probabilities = evaluate_classification(data, candidates)
     classification.to_csv(output_dir / "classification_results.csv", index=False)
+    oof_probabilities.to_csv(output_dir / "classification_oof_probabilities.csv", index=False)
     class_summary = classification.groupby(["model", "calibrated"])[
         ["precision", "recall", "F1", "ROC_AUC", "PR_AUC", "accuracy", "Brier"]].mean().reset_index()
     class_summary.to_csv(output_dir / "classification_summary.csv", index=False)
+    best_classifier = select_final_classifier(classification)
+    print("Selected profit_up classifier by mean calibrated Brier:", best_classifier, flush=True)
 
     heldout = evaluate_heldout(data, candidates, best_models)
     heldout.to_csv(output_dir / "company_heldout.csv", index=False)
@@ -418,16 +478,30 @@ def main():
     breakdown = breakdowns(test, y, pred)
     breakdown.to_csv(output_dir / "profit_growth_breakdowns.csv", index=False)
     shap_info = save_shap(pipe, test, output_dir)
-    artifact_metadata_path = Path(args.artifact_dir) / "metadata.json"
+    artifact_dir = Path(args.artifact_dir)
+    artifact_metadata_path = artifact_dir / "metadata.json"
+    # Reuse only a complete artifact set whose profit_up payload actually
+    # carries its calibrator; metadata alone (the state committed to git,
+    # since *.joblib is ignored) or a pre-fix artifact without a calibrator
+    # must trigger retraining rather than silently serving raw probabilities.
+    reuse = False
     if artifact_metadata_path.exists():
-        artifacts = json.loads(artifact_metadata_path.read_text())
+        existing = json.loads(artifact_metadata_path.read_text())
+        profit_up_path = artifact_dir / existing.get("profit_up", {}).get("artifact", "profit_up.joblib")
+        if all((artifact_dir / v["artifact"]).exists() for v in existing.values()) \
+                and profit_up_path.exists():
+            reuse = "calibrator" in joblib.load(profit_up_path)
+    if reuse:
+        artifacts = existing
         print("Reusing existing final artifacts", flush=True)
     else:
-        artifacts = train_final_artifacts(data, candidates, best_models, Path(args.artifact_dir),
-                                          manifest["dataset_version"])
+        artifacts = train_final_artifacts(data, candidates, best_models, artifact_dir,
+                                          manifest["dataset_version"],
+                                          best_classifier=best_classifier)
     run = {
         "dataset_version": manifest["dataset_version"], "seed": SEED,
         "python": platform.python_version(), "best_models_by_mean_MAE": best_models,
+        "best_classifier_by_mean_calibrated_Brier": best_classifier,
         "shap": shap_info, "artifacts": artifacts,
         "limitations": [
             "2025 excluded from headline testing due incomplete coverage/publication maturity",

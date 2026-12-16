@@ -270,7 +270,10 @@ def ingest_latest_sec_filing(
     try:
         report_date = datetime.strptime(chosen["report_date"], "%Y-%m-%d").date()
     except Exception:
-        report_date = date.today()
+        # Never substitute today's date for a filing's report date.
+        return {"status": "FAILED", "ticker": ticker,
+                "message": f"SEC filing {chosen['accession']} has an "
+                           f"unparseable report date: {chosen['report_date']!r}"}
     fiscal_period = f"{report_date.year}-FY" if chosen["form"] == "10-K" else f"{report_date.year}-Q{((report_date.month - 1) // 3) + 1}"
 
     result = DocumentIngestionService.ingest_document(

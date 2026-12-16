@@ -120,9 +120,16 @@ def parse_metadata(metadata_json: Optional[str]) -> Dict[str, Any]:
 
 
 def is_evidence_eligible(metadata: Dict[str, Any], include_sample: bool = False) -> bool:
-    status = str(metadata.get("verification_status", "UNVERIFIED_UPLOAD")).upper()
-    if status.startswith("QUARANTINED"):
-        return False
-    if status == "SAMPLE" and not include_sample:
-        return False
-    return True
+    """Fail closed: only an explicit eligible status is evidence.
+
+    Ingestion/indexing always assign verification_status
+    (assess_document), so a stored chunk/document without one is
+    legacy or corrupt state, not a legitimate upload. Previously a
+    missing status defaulted to UNVERIFIED_UPLOAD and was eligible,
+    which let unverified stored rows (e.g. the production DB's
+    unlabelled sample documents) count as evidence if chunks existed.
+    """
+    status = str((metadata or {}).get("verification_status") or "").upper()
+    if status == "SAMPLE":
+        return include_sample
+    return status in ("VERIFIED", "UNVERIFIED_UPLOAD")

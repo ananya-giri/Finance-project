@@ -536,6 +536,8 @@ def search_semantic_evidence(req: RAGSearchRequest, db: Session = Depends(get_db
     """
     Semantic Evidence Retrieval.
     - Symmetrically computes query vector via BAAI/bge-small-en-v1.5 (384 dimensions).
+    - Ticker scope is required: missing/blank/"ALL" is rejected (422);
+      unscoped cross-company search is not available.
     - Filters by ticker, doc_type, fiscal_period, industry, geography, and confidence score.
     - Ranks by cosine similarity and suppresses near-duplicates.
     - Preserves verifiable provenance and source attribution.
@@ -560,6 +562,8 @@ def search_semantic_evidence(req: RAGSearchRequest, db: Session = Depends(get_db
 def generate_grounded_recommendation(req: RAGRecommendRequest, db: Session = Depends(get_db)):
     """
     Grounded Financial Recommendations & RAG Synthesis.
+    - Ticker scope is required: missing/blank/"ALL" is rejected (422);
+      unscoped cross-company search is not available.
     - Synthesizes actionable recommendations strictly grounded in retrieved evidence.
     - References verifiable citations [Citation 1, Citation 2, ...].
     - Guardrail against hallucinations: Returns explicit INSUFFICIENT_EVIDENCE if no
@@ -576,7 +580,7 @@ def generate_grounded_recommendation(req: RAGRecommendRequest, db: Session = Dep
             geography=req.geography,
             min_confidence=req.min_confidence,
             min_similarity=req.min_similarity if req.min_similarity is not None else 0.68,
-            top_k=req.top_k or 4
+            top_k=req.top_k or 5
         )
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Recommendation synthesis failed: {str(e)}")

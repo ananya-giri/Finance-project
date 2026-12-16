@@ -1,6 +1,6 @@
 from datetime import datetime, date
 from typing import List, Optional, Dict, Any
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 class CompanyResponse(BaseModel):
     id: int
@@ -422,9 +422,27 @@ class MarketIntelligenceDashboardResponse(BaseModel):
 # to Knowledge Management & RAG Schemas
 # ============================================================================
 
+def _require_ticker_scope(value: str) -> str:
+    """RAG search/recommend must name one company.
+
+    Missing, blank or "ALL" tickers are rejected (HTTP 422) rather
+    than widening the search across companies; unscoped
+    cross-company search was removed (2026-12-16 decision 2). The
+    services fail closed the same way for non-API callers.
+    """
+    cleaned = value.strip().upper() if isinstance(value, str) else ""
+    if not cleaned or cleaned == "ALL":
+        raise ValueError(
+            "ticker is required: unscoped cross-company search is "
+            "not available; pass one company ticker (e.g. AAPL)")
+    return cleaned
+
+
 class RAGSearchRequest(BaseModel):
     query: str = Field(..., description="Semantic search query or question")
-    ticker: Optional[str] = Field(None, description="Filter by company ticker (e.g. AAPL)")
+    ticker: str = Field(..., description="Company ticker scope (required, e.g. AAPL)")
+
+    _validate_ticker = field_validator("ticker")(_require_ticker_scope)
     doc_type: Optional[str] = Field(None, description="Filter by document type (e.g. EARNINGS_CALL_TRANSCRIPT, BALANCE_SHEET)")
     fiscal_period: Optional[str] = Field(None, description="Filter by fiscal period (e.g. 2024-FY, 2024-Q4)")
     industry: Optional[str] = Field(None, description="Filter by company industry")
@@ -454,9 +472,14 @@ class RAGSearchResponse(BaseModel):
     results_count: int
     distinct_documents_count: int
     evidence: List[EvidenceItem]
+    # Set when a search fails closed (e.g. no ticker scope).
+    reason: Optional[str] = None
 
 class CitationItem(BaseModel):
     citation_id: str
+    # chunk_id is additive alongside chunk_index (existing consumers
+    # keep working); it identifies the exact cited chunk row.
+    chunk_id: Optional[int] = None
     document_id: int
     title: str
     file_name: str
@@ -467,17 +490,24 @@ class CitationItem(BaseModel):
     similarity_score: float
     confidence_score: float
     excerpt: str
+    # Topical-support verification (see rag_service.citation_support):
+    # only support-verified citations are attached to grounded answers.
+    support_verified: Optional[bool] = None
+    support_coverage: Optional[float] = None
+    support_matched_terms: List[str] = []
 
 class RAGRecommendRequest(BaseModel):
     query: str = Field(..., description="Financial question or analysis prompt to evaluate")
-    ticker: Optional[str] = Field(None, description="Target company ticker (optional)")
+    ticker: str = Field(..., description="Target company ticker (required, e.g. AAPL)")
+
+    _validate_ticker = field_validator("ticker")(_require_ticker_scope)
     doc_type: Optional[str] = Field(None, description="Target document type filter")
     fiscal_period: Optional[str] = Field(None, description="Target fiscal period filter")
     industry: Optional[str] = Field(None, description="Target industry filter")
     geography: Optional[str] = Field(None, description="Target geography filter")
     min_confidence: Optional[float] = Field(None, description="Minimum metadata confidence score (0.0 - 1.0)")
-    min_similarity: Optional[float] = Field(0.68, description="Minimum cosine similarity threshold for grounded evidence (default 0.68)")
-    top_k: Optional[int] = Field(4, description="Maximum evidence items to synthesize")
+    min_similarity: Optional[float] = Field(0.68, description="Citation/grounding similarity threshold applied after search-floor retrieval (default 0.68)")
+    top_k: Optional[int] = Field(5, description="Maximum evidence items to synthesize (matches /rag/search depth)")
 
 class RAGRecommendResponse(BaseModel):
     status: str
@@ -488,6 +518,8 @@ class RAGRecommendResponse(BaseModel):
     grounded: bool
     citations: List[CitationItem]
     evidence_count: int
+    unverified_citation_count: int = 0
+    dropped_citation_count: int = 0
     average_similarity: float
     insufficient_evidence_reason: Optional[str] = None
 
