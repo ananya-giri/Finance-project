@@ -23,7 +23,7 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "symbol": "EURUSD=X",
         "unit": "USD",
         "frequency": "REALTIME",
-        "source": "Forex Live Feed"
+        "source": "Yahoo Finance chart API"
     },
     {
         "category": "EXCHANGE_RATE",
@@ -31,7 +31,7 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "symbol": "GBPUSD=X",
         "unit": "USD",
         "frequency": "REALTIME",
-        "source": "Forex Live Feed"
+        "source": "Yahoo Finance chart API"
     },
     {
         "category": "EXCHANGE_RATE",
@@ -39,7 +39,7 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "symbol": "USDJPY=X",
         "unit": "JPY",
         "frequency": "REALTIME",
-        "source": "Forex Live Feed"
+        "source": "Yahoo Finance chart API"
     },
     {
         "category": "EXCHANGE_RATE",
@@ -47,7 +47,7 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "symbol": "USDINR=X",
         "unit": "INR",
         "frequency": "REALTIME",
-        "source": "Forex Live Feed"
+        "source": "Yahoo Finance chart API"
     },
     {
         "category": "EXCHANGE_RATE",
@@ -55,7 +55,7 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "symbol": "CAD=X",
         "unit": "CAD",
         "frequency": "REALTIME",
-        "source": "Forex Live Feed"
+        "source": "Yahoo Finance chart API"
     },
 
     # 2. Inflation Rates
@@ -65,7 +65,7 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "symbol": "CPI-US-HEADLINE",
         "unit": "%",
         "frequency": "MONTHLY",
-        "source": "US Bureau of Labor Statistics"
+        "source": "FRED fredgraph CSV"
     },
     {
         "category": "INFLATION_RATE",
@@ -73,7 +73,7 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "symbol": "CPI-US-CORE",
         "unit": "%",
         "frequency": "MONTHLY",
-        "source": "US Bureau of Labor Statistics"
+        "source": "FRED fredgraph CSV"
     },
     {
         "category": "INFLATION_RATE",
@@ -81,7 +81,7 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "symbol": "CPI-EU-HICP",
         "unit": "%",
         "frequency": "MONTHLY",
-        "source": "Eurostat"
+        "source": "No live source configured"
     },
     {
         "category": "INFLATION_RATE",
@@ -89,7 +89,7 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "symbol": "CPI-UK-HEADLINE",
         "unit": "%",
         "frequency": "MONTHLY",
-        "source": "UK Office for National Statistics"
+        "source": "No live source configured"
     },
 
     # 3. Interest Rates
@@ -99,7 +99,7 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "symbol": "^TNX",
         "unit": "%",
         "frequency": "REALTIME",
-        "source": "CBOE Treasury Yield 10 Years"
+        "source": "Yahoo Finance chart API (^TNX)"
     },
     {
         "category": "INTEREST_RATE",
@@ -107,7 +107,7 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "symbol": "^IRX",
         "unit": "%",
         "frequency": "REALTIME",
-        "source": "CBOE 13-Week Treasury Bill"
+        "source": "Yahoo Finance chart API (^IRX)"
     },
     {
         "category": "INTEREST_RATE",
@@ -115,7 +115,7 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "symbol": "RATE-FEDFUNDS",
         "unit": "%",
         "frequency": "MONTHLY",
-        "source": "Federal Reserve Board"
+        "source": "FRED fredgraph CSV (FEDFUNDS)"
     },
     {
         "category": "INTEREST_RATE",
@@ -123,7 +123,7 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "symbol": "RATE-ECB",
         "unit": "%",
         "frequency": "MONTHLY",
-        "source": "European Central Bank"
+        "source": "No live source configured"
     },
 
     # 4. Commodity Prices
@@ -133,7 +133,7 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "symbol": "CL=F",
         "unit": "$/bbl",
         "frequency": "REALTIME",
-        "source": "NYMEX Energy"
+        "source": "Yahoo Finance chart API (CL=F)"
     },
     {
         "category": "COMMODITY_PRICE",
@@ -141,7 +141,7 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "symbol": "BZ=F",
         "unit": "$/bbl",
         "frequency": "REALTIME",
-        "source": "ICE Europe Energy"
+        "source": "Yahoo Finance chart API (BZ=F)"
     },
     {
         "category": "COMMODITY_PRICE",
@@ -149,7 +149,7 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "symbol": "GC=F",
         "unit": "$/oz",
         "frequency": "REALTIME",
-        "source": "COMEX Metals"
+        "source": "Yahoo Finance chart API (GC=F)"
     },
     {
         "category": "COMMODITY_PRICE",
@@ -157,7 +157,7 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "symbol": "NG=F",
         "unit": "$/MMBtu",
         "frequency": "REALTIME",
-        "source": "NYMEX Natural Gas"
+        "source": "Yahoo Finance chart API (NG=F)"
     },
     {
         "category": "COMMODITY_PRICE",
@@ -165,7 +165,7 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "symbol": "HG=F",
         "unit": "$/lb",
         "frequency": "REALTIME",
-        "source": "COMEX Copper"
+        "source": "Yahoo Finance chart API (HG=F)"
     },
 
     # 5. Stock Market Indices
@@ -175,7 +175,7 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "symbol": "^GSPC",
         "unit": "pts",
         "frequency": "REALTIME",
-        "source": "S&P Dow Jones"
+        "source": "Yahoo Finance chart API"
     },
     {
         "category": "STOCK_INDEX",
@@ -183,7 +183,7 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "symbol": "^IXIC",
         "unit": "pts",
         "frequency": "REALTIME",
-        "source": "Nasdaq"
+        "source": "Yahoo Finance chart API (^IXIC)"
     },
     {
         "category": "STOCK_INDEX",
@@ -191,7 +191,7 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "symbol": "^DJI",
         "unit": "pts",
         "frequency": "REALTIME",
-        "source": "S&P Dow Jones"
+        "source": "Yahoo Finance chart API"
     },
     {
         "category": "STOCK_INDEX",
@@ -199,7 +199,7 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "symbol": "^FTSE",
         "unit": "pts",
         "frequency": "REALTIME",
-        "source": "London Stock Exchange"
+        "source": "Yahoo Finance chart API (^FTSE)"
     },
     {
         "category": "STOCK_INDEX",
@@ -207,7 +207,7 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "symbol": "^N225",
         "unit": "pts",
         "frequency": "REALTIME",
-        "source": "Tokyo Stock Exchange"
+        "source": "Yahoo Finance chart API (^N225)"
     },
 
     # 6. Industry Growth Rates
@@ -217,7 +217,7 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "symbol": "GROWTH-TECH",
         "unit": "% YoY",
         "frequency": "ANNUAL",
-        "source": "Gartner / IDC Consensus"
+        "source": "XLK ETF 1y price change (proxy, not industry revenue growth)"
     },
     {
         "category": "INDUSTRY_GROWTH",
@@ -225,7 +225,7 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "symbol": "GROWTH-CLEAN-ENERGY",
         "unit": "% YoY",
         "frequency": "ANNUAL",
-        "source": "IEA Market Intelligence"
+        "source": "ICLN ETF 1y price change (proxy, not industry revenue growth)"
     },
     {
         "category": "INDUSTRY_GROWTH",
@@ -233,7 +233,7 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "symbol": "GROWTH-SEMICONDUCTOR",
         "unit": "% YoY",
         "frequency": "ANNUAL",
-        "source": "WSTS Semiconductor Industry"
+        "source": "SMH ETF 1y price change (proxy, not industry revenue growth)"
     },
     {
         "category": "INDUSTRY_GROWTH",
@@ -241,7 +241,7 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "symbol": "GROWTH-HEALTHCARE",
         "unit": "% YoY",
         "frequency": "ANNUAL",
-        "source": "IQVIA Market Outlook"
+        "source": "XLV ETF 1y price change (proxy, not industry revenue growth)"
     },
     {
         "category": "INDUSTRY_GROWTH",
@@ -249,7 +249,7 @@ ECONOMIC_INDICATOR_DEFINITIONS = [
         "symbol": "GROWTH-FINTECH",
         "unit": "% YoY",
         "frequency": "ANNUAL",
-        "source": "Financial Stability Board"
+        "source": "XLF ETF 1y price change (proxy, not industry revenue growth)"
     }
 ]
 
@@ -461,9 +461,16 @@ class MarketIntelligenceService:
 
     @classmethod
     def _fred_value(cls, series_id: str, mode: str):
-        """Latest FRED value (level or YoY %) plus recent history, or None."""
+        """Latest FRED value (level or YoY %) plus recent history, or None.
+
+        Returns (current, previous, sparkline, observation_date). YoY is
+        aligned by calendar date (same month, prior year), never by row
+        offset, so a missing month cannot silently shift the comparison.
+        Observation dates are period starts, not publication dates.
+        """
         import csv
         import io
+        from datetime import date as _date
 
         import requests
 
@@ -473,23 +480,38 @@ class MarketIntelligenceService:
                 timeout=20,
             )
             resp.raise_for_status()
-            rows = [
-                (row[0], float(row[1]))
-                for row in csv.reader(io.StringIO(resp.text))
-                if len(row) == 2 and row[1] not in (".", "", "value")
-                and row[0] != "observation_date"
-            ]
-            if len(rows) < 13:
+            today = _date.today()
+            by_date = {}
+            for row in csv.reader(io.StringIO(resp.text)):
+                if len(row) != 2 or row[0] == "observation_date":
+                    continue
+                try:
+                    obs_date = _date.fromisoformat(row[0])
+                    value = float(row[1])
+                except ValueError:
+                    continue  # "." missing markers and malformed rows stay missing
+                if obs_date <= today:
+                    by_date[obs_date] = value
+            dates = sorted(by_date)
+            if len(dates) < 13:
                 return None
-            values = [v for _, v in rows]
             if mode == "yoy":
-                series = [
-                    (values[i] / values[i - 12] - 1.0) * 100.0
-                    for i in range(12, len(values))
-                ]
+                series = []
+                for obs_date in dates:
+                    try:
+                        prior = obs_date.replace(year=obs_date.year - 1)
+                    except ValueError:
+                        continue
+                    if prior in by_date and by_date[prior]:
+                        series.append((obs_date,
+                                       (by_date[obs_date] / by_date[prior] - 1.0) * 100.0))
+                if len(series) < 2:
+                    return None
             else:
-                series = values
-            return round(series[-1], 4), round(series[-2], 4), [round(v, 3) for v in series[-7:]]
+                series = [(d, by_date[d]) for d in dates]
+            return (round(series[-1][1], 4), round(series[-2][1], 4),
+                    [round(v, 3) for _, v in series[-7:]],
+                    series[-1][0].isoformat())
         except Exception as e:
             logger.warning(f"FRED fetch failed for {series_id}: {e}")
             return None
@@ -503,8 +525,10 @@ class MarketIntelligenceService:
             closes = [float(c) for c in hist["Close"].tolist() if c == c]
             if not closes:
                 return None
-            prev = closes[-2] if len(closes) >= 2 else closes[-1]
-            return round(closes[-1], 4), round(prev, 4), [round(c, 3) for c in closes[-7:]]
+            prev = closes[-2] if len(closes) >= 2 else None
+            return (round(closes[-1], 4),
+                    round(prev, 4) if prev is not None else None,
+                    [round(c, 3) for c in closes[-7:]], None)
         except Exception as e:
             logger.warning(f"yfinance fetch failed for {symbol}: {e}")
             return None
@@ -526,7 +550,11 @@ class MarketIntelligenceService:
         range_map = {"7d": "7d", "1y": "1y"}
         yahoo_range = range_map.get(period, "7d")
 
+        rate_limited = {"hit": False}
+
         def fetch(symbol: str):
+            if rate_limited["hit"]:
+                return symbol, None  # a 429 stops this provider, not one symbol
             try:
                 url = (
                     "https://query1.finance.yahoo.com/v8/finance/chart/"
@@ -537,21 +565,31 @@ class MarketIntelligenceService:
                     headers={"User-Agent": "Mozilla/5.0 (FinIntel market intelligence)"},
                     timeout=10,
                 )
+                if resp.status_code == 429:
+                    rate_limited["hit"] = True
+                    logger.warning("Yahoo chart rate-limited (429); stopping batch")
+                    return symbol, None
                 resp.raise_for_status()
                 result = resp.json()["chart"]["result"][0]
-                closes = [
-                    float(c)
-                    for c in result["indicators"]["quote"][0]["close"]
-                    if c is not None
+                timestamps = result.get("timestamp") or []
+                raw_closes = result["indicators"]["quote"][0]["close"]
+                now_epoch = datetime.utcnow().timestamp()
+                bars = [
+                    (ts, float(c))
+                    for ts, c in zip(timestamps, raw_closes)
+                    if c is not None and ts is not None and ts <= now_epoch
                 ]
-                if not closes:
+                if not bars:
                     return symbol, None
-                prev = closes[-2] if len(closes) >= 2 else closes[-1]
+                closes = [c for _, c in bars]
+                prev = closes[-2] if len(closes) >= 2 else None
+                last_date = datetime.utcfromtimestamp(bars[-1][0]).date().isoformat()
                 return symbol, (
                     round(closes[-1], 4),
-                    round(prev, 4),
+                    round(prev, 4) if prev is not None else None,
                     [round(c, 3) for c in closes[-7:]],
                     closes,
+                    last_date,
                 )
             except Exception as e:
                 logger.warning(f"Yahoo chart fetch failed for {symbol}: {e}")
@@ -594,10 +632,13 @@ class MarketIntelligenceService:
             symbol = item["symbol"]
             source = item["source"]
             fetched = None
+            is_daily = False
             if symbol in cls.FRED_SERIES:
                 series_id, mode = cls.FRED_SERIES[symbol]
                 fetched = cls._fred_value(series_id, mode)
-                source = f"FRED ({series_id})"
+                if fetched is not None:
+                    source = (f"FRED fredgraph CSV ({series_id}, "
+                              f"obs {fetched[3]})")
             elif symbol in cls.INDUSTRY_PROXY_ETFS:
                 etf = cls.INDUSTRY_PROXY_ETFS[symbol]
                 raw = etf_batch.get(etf)
@@ -605,12 +646,18 @@ class MarketIntelligenceService:
                     closes = raw[3]
                     if len(closes) >= 2 and closes[0] > 0:
                         yoy = (closes[-1] / closes[0] - 1.0) * 100.0
-                        fetched = (round(yoy, 4), round(yoy, 4), [])
-                        source = f"{etf} ETF 1y price change (proxy, not industry revenue growth)"
+                        # No previous value is known for this proxy; leave it
+                        # missing instead of copying current (which invented
+                        # a 0.0 change).
+                        fetched = (round(yoy, 4), None, [], raw[4])
+                        source = (f"{etf} ETF 1y price change to {raw[4]} "
+                                  "(proxy, not industry revenue growth)")
             elif any(symbol.startswith(p) for p in ["^", "CL=", "BZ=", "GC=", "NG=", "HG=", "EURUSD", "GBPUSD", "USDJPY", "USDINR", "CAD="]):
                 raw = market_batch.get(symbol)
-                fetched = raw[:3] if raw is not None else None
-                source = f"yfinance ({symbol})"
+                if raw is not None:
+                    fetched = (raw[0], raw[1], raw[2], raw[4])
+                    is_daily = True
+                    source = f"Yahoo Finance chart API ({symbol}, bar {raw[4]})"
 
             if fetched is None:
                 unavailable.append(symbol)
@@ -624,9 +671,16 @@ class MarketIntelligenceService:
                 if existing_stale and "stale" not in (existing_stale.source or ""):
                     existing_stale.source = f"{existing_stale.source} (stale, no live source)"
                 continue
-            curr_val, prev_val, sparkline = fetched
-            change_24h = round(curr_val - prev_val, 4) if prev_val else 0.0
-            change_pct = round((change_24h / prev_val) * 100, 2) if prev_val else 0.0
+            curr_val, prev_val, sparkline = fetched[0], fetched[1], fetched[2]
+            # change_24h is only meaningful for daily market series. Monthly
+            # FRED values and the annual ETF proxy leave it NULL instead of
+            # storing a monthly/annual move under a 24h label, or 0.0.
+            if is_daily and prev_val:
+                change_24h = round(curr_val - prev_val, 4)
+                change_pct = round((change_24h / prev_val) * 100, 2)
+            else:
+                change_24h = None
+                change_pct = None
 
             existing = db.query(EconomicIndicator).filter(EconomicIndicator.symbol == symbol).first()
             if existing:
@@ -687,12 +741,14 @@ class MarketIntelligenceService:
                     impact_category=ev["impact_category"],
                     severity=ev["severity"],
                     sentiment=ev["sentiment"],
-                    confidence_score=0.5,
+                    confidence_score=0.0,
                     source="SAMPLE_SEED",
                     source_url=ev.get("source_url"),
                     affected_sectors=json.dumps(ev.get("affected_sectors", [])),
                     affected_tickers=json.dumps(ev.get("affected_tickers", [])),
-                    event_date=datetime.utcnow() - timedelta(days=idx * 2)
+                    # Sample events have no real publication date; leave it
+                    # NULL rather than inventing a staggered recent date.
+                    event_date=None
                 )
                 db.add(new_event)
             db.commit()
@@ -720,9 +776,11 @@ class MarketIntelligenceService:
 
         # Determine highest scoring impact category
         sorted_cats = sorted(scores.items(), key=lambda x: x[1], reverse=True)
-        primary_category = sorted_cats[0][0] if sorted_cats[0][1] > 0 else "FINANCIAL"
+        primary_category = sorted_cats[0][0] if sorted_cats[0][1] > 0 else "UNCLASSIFIED"
         max_score = sorted_cats[0][1]
-        confidence = min(0.98, max(0.65, 0.55 + (max_score * 0.08)))
+        # Keyword-count heuristic, not a calibrated probability. Zero keyword
+        # matches means zero confidence, not a 0.65 floor.
+        confidence = 0.0 if max_score == 0 else min(0.98, 0.55 + (max_score * 0.08))
 
         # Determine event type
         detected_event_type = "NEWS_ARTICLE"
@@ -799,8 +857,11 @@ class MarketIntelligenceService:
             "summary": summary,
             "detected_event_type": detected_event_type,
             "impact_category": primary_category,
-            "impact_description": impact_descriptions.get(primary_category, ""),
+            "impact_description": impact_descriptions.get(
+                primary_category,
+                "No impact keywords matched; category is unclassified, not defaulted."),
             "confidence_score": confidence,
+            "confidence_method": "keyword_count_heuristic_uncalibrated",
             "severity": severity,
             "sentiment": sentiment,
             "sentiment_score": sentiment_result["score_0_1"],
@@ -826,6 +887,7 @@ class MarketIntelligenceService:
         from backend.app.models.company import Company
 
         collected = 0
+        skipped_no_date = 0
         tracked = [c.ticker for c in db.query(Company).all() if c.ticker]
         tickers_to_check = sorted(set(tracked + ["SPY"]))
 
@@ -837,6 +899,9 @@ class MarketIntelligenceService:
                     headers={"User-Agent": "Mozilla/5.0 (FinIntel market intelligence)"},
                     timeout=15,
                 )
+                if resp.status_code == 429:
+                    logger.warning("Yahoo RSS rate-limited (429); stopping news collection")
+                    break
                 resp.raise_for_status()
                 root = ET.fromstring(resp.content)
                 items = root.findall(".//item")[:3]
@@ -855,13 +920,15 @@ class MarketIntelligenceService:
                     link = (item.findtext("link") or "").strip()
                     pub_date_raw = item.findtext("pubDate")
                     try:
-                        ev_date = (
-                            parsedate_to_datetime(pub_date_raw).replace(tzinfo=None)
-                            if pub_date_raw
-                            else datetime.utcnow()
-                        )
+                        ev_date = parsedate_to_datetime(pub_date_raw).replace(tzinfo=None)
                     except Exception:
-                        ev_date = datetime.utcnow()
+                        ev_date = None
+                    if ev_date is None or ev_date > datetime.utcnow():
+                        # Missing/unparseable/future publication dates are
+                        # skipped, never replaced with "now" (which would
+                        # fabricate freshness).
+                        skipped_no_date += 1
+                        continue
                     classified = cls.classify_external_event(f"{title}. {summary}")
                     affected = classified["affected_tickers"] or []
                     if t != "SPY" and t not in affected:
@@ -889,6 +956,10 @@ class MarketIntelligenceService:
         if collected > 0:
             db.commit()
             logger.info(f"Collected {collected} live news articles.")
+        if skipped_no_date:
+            logger.warning(
+                f"Skipped {skipped_no_date} RSS item(s) with missing or "
+                "future publication dates.")
         return collected
 
     @classmethod
@@ -925,8 +996,7 @@ class MarketIntelligenceService:
         }
 
         for ev in events:
-            if ev.impact_category in impact_dist:
-                impact_dist[ev.impact_category] += 1
+            impact_dist[ev.impact_category] = impact_dist.get(ev.impact_category, 0) + 1
             if ev.severity in severity_dist:
                 severity_dist[ev.severity] += 1
 
@@ -934,6 +1004,13 @@ class MarketIntelligenceService:
             MarketIntelligenceEvent.severity.in_(["CRITICAL", "HIGH"])
         ).order_by(MarketIntelligenceEvent.event_date.desc()).limit(6).all()
 
+        from backend.app.config import SCHEDULER_ENABLED
+
+        stale_cutoff = datetime.utcnow() - timedelta(days=7)
+        stale_indicators = sum(
+            1 for ind in indicators
+            if ind.last_updated is None or ind.last_updated < stale_cutoff
+        )
         return {
             "total_indicators_tracked": len(indicators),
             "categories_breakdown": cat_breakdown,
@@ -941,5 +1018,8 @@ class MarketIntelligenceService:
             "impact_category_distribution": impact_dist,
             "severity_distribution": severity_dist,
             "latest_critical_events": critical_events,
-            "continuous_collection_active": True
+            # Configured on/off only; this endpoint does not verify that the
+            # scheduler is actually running or that sources are live.
+            "continuous_collection_active": bool(SCHEDULER_ENABLED),
+            "indicators_stale_over_7d": stale_indicators,
         }

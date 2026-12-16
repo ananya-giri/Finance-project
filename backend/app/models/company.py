@@ -11,8 +11,8 @@ class Company(Base):
     name = Column(String(255), nullable=False)
     sector = Column(String(100), nullable=True)
     industry = Column(String(100), nullable=True)
-    country = Column(String(50), default="USA")
-    currency = Column(String(10), default="USD")
+    country = Column(String(50))  # no default: unknown country stays NULL
+    currency = Column(String(10))  # no default: unknown currency stays NULL
     cik = Column(String(20), nullable=True)
 
     # Tracking & Data Completeness

@@ -19,10 +19,10 @@ class EconomicIndicator(Base):
     current_value = Column(Float, nullable=False)
     previous_value = Column(Float, nullable=True)
     unit = Column(String(30), nullable=False, default="")
-    change_24h = Column(Float, nullable=True, default=0.0)
-    change_pct_24h = Column(Float, nullable=True, default=0.0)
-    frequency = Column(String(30), nullable=False, default="DAILY") # REALTIME, DAILY, MONTHLY, ANNUAL
-    source = Column(String(120), nullable=False, default="Market Feed")
+    change_24h = Column(Float, nullable=True)  # NULL when not a daily series
+    change_pct_24h = Column(Float, nullable=True)
+    frequency = Column(String(30), nullable=False) # REALTIME, DAILY, MONTHLY, ANNUAL; must be stated
+    source = Column(String(120), nullable=False)  # actual fetch path, no generic default
     historical_sparkline = Column(Text, nullable=True) # JSON array of recent values
     last_updated = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     created_at = Column(DateTime, default=datetime.utcnow)
@@ -49,18 +49,18 @@ class MarketIntelligenceEvent(Base):
     impact_category = Column(String(50), nullable=False, index=True)
 
     # Severity & Sentiment:
-    severity = Column(String(20), nullable=False, default="MEDIUM") # LOW, MEDIUM, HIGH, CRITICAL
-    sentiment = Column(String(20), nullable=False, default="NEUTRAL") # POSITIVE, NEUTRAL, NEGATIVE
+    severity = Column(String(20), nullable=False) # LOW, MEDIUM, HIGH, CRITICAL; must be stated
+    sentiment = Column(String(20), nullable=False) # POSITIVE, NEUTRAL, NEGATIVE; must be stated
     sentiment_score = Column(Float, nullable=True)  # Phase 3: FinBERT score 0-1
     sentiment_method = Column(String(30), nullable=True)  # finbert | lexicon_fallback
-    confidence_score = Column(Float, nullable=False, default=0.85)
+    confidence_score = Column(Float, nullable=False)  # no default confidence
 
-    source = Column(String(120), nullable=False, default="Intelligence Network")
+    source = Column(String(120), nullable=False)  # actual source, no generic default
     source_url = Column(String(500), nullable=True)
 
     # JSON strings of affected tags
     affected_sectors = Column(Text, nullable=True, default="[]") # e.g. ["Technology", "Semiconductors"]
     affected_tickers = Column(Text, nullable=True, default="[]") # e.g. ["NVDA", "AAPL"]
 
-    event_date = Column(DateTime, default=datetime.utcnow, index=True)
+    event_date = Column(DateTime, index=True)  # publication date; NULL if unknown, never "now"
     created_at = Column(DateTime, default=datetime.utcnow)

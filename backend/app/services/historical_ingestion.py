@@ -1,5 +1,6 @@
 import json
 import logging
+import math
 from datetime import datetime, date
 from typing import Dict, Any, Optional
 import yfinance as yf
@@ -26,60 +27,109 @@ class HistoricalIngestionService:
         ticker_symbol = ticker_symbol.strip().upper()
         logger.info(f"Starting historical ingestion for {ticker_symbol} (target: {minimum_years}+ years)...")
 
-        # 1. Fetch Ticker info from yfinance
+        errors = []
+
+        # 1. Fetch Ticker info from yfinance. Missing metadata stays missing:
+        #    no invented company name/sector/industry/country/currency is
+        #    stored (a previous version defaulted to "<TICKER> Corp" /
+        #    Technology / Diversified / USA / USD, which is how the stored
+        #    APPLE and TCS rows acquired those exact values).
         yf_ticker = yf.Ticker(ticker_symbol)
         info = {}
         try:
             info = yf_ticker.info or {}
         except Exception as e:
+            errors.append(f"yfinance info failed: {e}")
             logger.warning(f"Failed to fetch yfinance info for {ticker_symbol}: {e}")
+        if not isinstance(info, dict):
+            info = {}
 
-        company_name = info.get("longName") or info.get("shortName") or f"{ticker_symbol} Corp"
-        sector = info.get("sector") or "Technology"
-        industry = info.get("industry") or "Diversified"
-        country = info.get("country") or "USA"
-        currency = info.get("currency") or "USD"
+        # 2. Fetch statement frames before touching the database, so a total
+        #    provider failure (e.g. Yahoo HTTP 429, observed 2026-12-16)
+        #    reports UNAVAILABLE instead of creating/overwriting a company
+        #    row and logging SUCCESS with zero statements.
+        def fetch_frame(label, *attrs):
+            for attr in attrs:
+                try:
+                    frame = getattr(yf_ticker, attr)
+                except Exception as e:
+                    errors.append(f"yfinance {label} ({attr}) failed: {e}")
+                    continue
+                if frame is not None and not frame.empty:
+                    return frame
+            return pd.DataFrame()
 
-        # 2. Get or Create Company
+        inc_df = fetch_frame("annual income statement", "income_stmt", "financials")
+        bs_df = fetch_frame("annual balance sheet", "balance_sheet")
+        cf_df = fetch_frame("annual cash flow", "cashflow")
+        q_inc_df = fetch_frame("quarterly income statement",
+                               "quarterly_income_stmt", "quarterly_financials")
+        q_bs_df = fetch_frame("quarterly balance sheet", "quarterly_balance_sheet")
+        q_cf_df = fetch_frame("quarterly cash flow", "quarterly_cashflow")
+
         company = db.query(Company).filter(Company.ticker == ticker_symbol).first()
+        if all(df.empty for df in
+               (inc_df, bs_df, cf_df, q_inc_df, q_bs_df, q_cf_df)):
+            details = (
+                f"yfinance returned no financial statements for {ticker_symbol}; "
+                "nothing ingested and no values fabricated. "
+                f"Errors: {errors or 'none reported by provider'}"
+            )
+            logger.warning(details)
+            db.add(UpdateLog(
+                company_id=company.id if company else None,
+                ticker=ticker_symbol,
+                event_type="HISTORICAL_INGESTION",
+                status="UNAVAILABLE",
+                details=details,
+            ))
+            db.commit()
+            return {
+                "status": "UNAVAILABLE",
+                "ticker": ticker_symbol,
+                "company_name": company.name if company else None,
+                "years_of_data_available": company.years_of_data_available if company else 0,
+                "has_five_year_history": bool(company.has_five_year_history) if company else False,
+                "statements_ingested": 0,
+                "statements_ingested_this_run": 0,
+                "total_statements": db.query(FinancialStatement).filter(
+                    FinancialStatement.company_id == company.id).count() if company else 0,
+                "metrics_computed": 0,
+                "errors": errors,
+                "limitations": [
+                    "Provider returned no statements; existing stored data "
+                    "(if any) was left untouched and is not refreshed",
+                ],
+            }
+
+        # 3. Get or Create Company, using only provider-supplied metadata.
+        #    The ticker itself is the fallback name (a known identifier, not
+        #    an invented legal name); unknown fields stay NULL.
         if not company:
             company = Company(
                 ticker=ticker_symbol,
-                name=company_name,
-                sector=sector,
-                industry=industry,
-                country=country,
-                currency=currency,
+                name=info.get("longName") or info.get("shortName") or ticker_symbol,
+                sector=info.get("sector"),
+                industry=info.get("industry"),
+                country=info.get("country"),
+                currency=info.get("currency"),
                 last_synced_at=datetime.utcnow()
             )
             db.add(company)
             db.flush()
         else:
-            company.name = company_name
-            company.sector = sector
-            company.industry = industry
-            company.currency = currency
+            # Only overwrite with values the provider actually supplied; a
+            # failed info fetch must not erase known metadata with defaults.
+            if info.get("longName") or info.get("shortName"):
+                company.name = info.get("longName") or info.get("shortName")
+            for field in ("sector", "industry", "country", "currency"):
+                if info.get(field):
+                    setattr(company, field, info[field])
             company.last_synced_at = datetime.utcnow()
 
         # 3. Ingest Annual Financial Statements
         statements_ingested = 0
         metrics_computed = 0
-
-        # Pull statements DataFrames
-        try:
-            inc_df = yf_ticker.income_stmt if hasattr(yf_ticker, 'income_stmt') and not yf_ticker.income_stmt.empty else yf_ticker.financials
-        except Exception:
-            inc_df = pd.DataFrame()
-
-        try:
-            bs_df = yf_ticker.balance_sheet if hasattr(yf_ticker, 'balance_sheet') and not yf_ticker.balance_sheet.empty else pd.DataFrame()
-        except Exception:
-            bs_df = pd.DataFrame()
-
-        try:
-            cf_df = yf_ticker.cashflow if hasattr(yf_ticker, 'cashflow') and not yf_ticker.cashflow.empty else pd.DataFrame()
-        except Exception:
-            cf_df = pd.DataFrame()
 
         # Extract all available annual dates
         annual_dates = set()
@@ -133,21 +183,6 @@ class HistoricalIngestionService:
                 metrics_computed += 1
 
         # 4. Ingest Quarterly Financial Statements
-        try:
-            q_inc_df = yf_ticker.quarterly_income_stmt if hasattr(yf_ticker, 'quarterly_income_stmt') and not yf_ticker.quarterly_income_stmt.empty else yf_ticker.quarterly_financials
-        except Exception:
-            q_inc_df = pd.DataFrame()
-
-        try:
-            q_bs_df = yf_ticker.quarterly_balance_sheet if hasattr(yf_ticker, 'quarterly_balance_sheet') and not yf_ticker.quarterly_balance_sheet.empty else pd.DataFrame()
-        except Exception:
-            q_bs_df = pd.DataFrame()
-
-        try:
-            q_cf_df = yf_ticker.quarterly_cashflow if hasattr(yf_ticker, 'quarterly_cashflow') and not yf_ticker.quarterly_cashflow.empty else pd.DataFrame()
-        except Exception:
-            q_cf_df = pd.DataFrame()
-
         q_dates = set()
         for df in [q_inc_df, q_bs_df, q_cf_df]:
             if df is not None and not df.empty:
@@ -216,26 +251,41 @@ class HistoricalIngestionService:
         total_metrics = db.query(StructuredMetric).filter(StructuredMetric.company_id == company.id).count()
 
         # 6. Record Audit Log
+        run_status = "SUCCESS" if statements_ingested else "UNAVAILABLE"
         audit_log = UpdateLog(
             company_id=company.id,
             ticker=company.ticker,
             event_type="HISTORICAL_INGESTION",
-            status="SUCCESS",
+            status=run_status,
             details=f"Ingested {total_stmts} statements across {company.years_of_data_available} years. Computed {total_metrics} structured metric periods. 5-Year History Verified: {company.has_five_year_history}."
         )
         db.add(audit_log)
         db.commit()
 
         return {
-            "status": "SUCCESS",
+            "status": run_status,
             "ticker": company.ticker,
             "company_name": company.name,
             "years_of_data_available": company.years_of_data_available,
             "has_five_year_history": company.has_five_year_history,
-            "statements_ingested": total_stmts,
-            "metrics_computed": total_metrics,
+            # This run's count; total_statements is everything stored.
+            "statements_ingested": statements_ingested,
+            "statements_ingested_this_run": statements_ingested,
+            "total_statements": total_stmts,
+            "metrics_computed": metrics_computed,
+            "total_metrics": total_metrics,
             "latest_fiscal_year": company.latest_fiscal_year,
-            "latest_fiscal_period": company.latest_fiscal_period
+            "latest_fiscal_period": company.latest_fiscal_period,
+            "errors": errors,
+            "limitations": [
+                "fiscal_period labels are derived from the calendar "
+                "period-end date, not the issuer's fiscal calendar "
+                "(e.g. Apple's December quarter is FY Q1 but is labelled "
+                "Q4 here); period-end dates from yfinance are month-end "
+                "approximations, not filing report dates",
+                "No filing/publication date is stored, so these rows cannot "
+                "support a point-in-time forecast cutoff",
+            ],
         }
 
     @staticmethod
@@ -246,9 +296,12 @@ class HistoricalIngestionService:
         out = {}
         for k, v in series.items():
             try:
-                out[str(k)] = float(v)
+                number = float(v)
             except (ValueError, TypeError):
                 out[str(k)] = str(v)
+            else:
+                if math.isfinite(number):
+                    out[str(k)] = number
         return out
 
     @staticmethod
@@ -274,6 +327,7 @@ class HistoricalIngestionService:
             existing.raw_data_json = json_str
             existing.fiscal_date = fiscal_date
             existing.source = source
+            existing.currency = company.currency
             existing.updated_at = datetime.utcnow()
         else:
             stmt = FinancialStatement(
@@ -285,6 +339,7 @@ class HistoricalIngestionService:
                 fiscal_date=fiscal_date,
                 raw_data_json=json_str,
                 source=source,
+                currency=company.currency,
                 created_at=datetime.utcnow(),
                 updated_at=datetime.utcnow()
             )

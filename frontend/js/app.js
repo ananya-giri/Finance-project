@@ -1344,15 +1344,17 @@ async function loadRagStatus() {
       ...(data.indexed_tickers || []).filter(Boolean)
     ])).sort();
 
+    // No "All Companies" option: RAG search/recommend must be scoped
+    // to one company ticker (unscoped cross-company search removed).
     if (tickerFilter) {
       const currentFilterVal = tickerFilter.value;
-      tickerFilter.innerHTML = '<option value="ALL">All Companies</option>' +
+      tickerFilter.innerHTML = '<option value="" disabled ' + (allTickers.includes(currentFilterVal) ? '' : 'selected') + '>Select a company</option>' +
         allTickers.map(t => `<option value="${t}" ${t === currentFilterVal ? 'selected' : ''}>${t}</option>`).join('');
     }
 
     if (recomTicker) {
       const currentRecomVal = recomTicker.value;
-      recomTicker.innerHTML = '<option value="ALL">Auto-Detect from Query</option>' +
+      recomTicker.innerHTML = '<option value="" disabled ' + (allTickers.includes(currentRecomVal) ? '' : 'selected') + '>Select a company</option>' +
         allTickers.map(t => `<option value="${t}" ${t === currentRecomVal ? 'selected' : ''}>${t}</option>`).join('');
     }
   } catch (err) {
@@ -1502,6 +1504,11 @@ async function runSemanticSearch() {
     return;
   }
 
+  if (!ticker) {
+    showToast('Please select a company ticker — search is scoped to one company');
+    return;
+  }
+
   btn.disabled = true;
   btn.innerHTML = '<div class="spinner"></div> Searching...';
   resultsContainer.innerHTML = '<div class="empty-state"><div class="spinner"></div><p>Scanning 384-dimensional persistent vector space...</p></div>';
@@ -1509,7 +1516,7 @@ async function runSemanticSearch() {
   try {
     const payload = {
       query,
-      ticker: ticker !== 'ALL' ? ticker : null,
+      ticker,
       doc_type: docType !== 'ALL' ? docType : null,
       industry: industry || null,
       geography: geography || null,
@@ -1589,6 +1596,11 @@ async function generateRecommendation() {
     return;
   }
 
+  if (!ticker) {
+    showToast('Please select a company ticker — recommendations are scoped to one company');
+    return;
+  }
+
   btn.disabled = true;
   btn.innerHTML = '<div class="spinner"></div> Synthesizing Grounded Insights (FR-014)...';
   outCard.classList.remove('hidden');
@@ -1597,9 +1609,9 @@ async function generateRecommendation() {
   try {
     const payload = {
       query,
-      ticker: ticker !== 'ALL' ? ticker : null,
+      ticker,
       min_similarity: threshold,
-      top_k: 4
+      top_k: 5
     };
 
     const res = await fetch('/api/rag/recommend', {

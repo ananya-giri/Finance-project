@@ -70,6 +70,7 @@ def phase3_model_status() -> dict:
                 "model": values.get("model"),
                 "dataset_version": values.get("dataset_version"),
                 "training_target_max": values.get("training_target_max"),
+                "calibration": values.get("calibration"),
             }
             for target, values in metadata.items()
         },
@@ -89,9 +90,32 @@ def predict_phase3(target: str, features: dict[str, Any]) -> dict:
     missing = [name for name in required if name not in features]
     frame = pd.DataFrame([{name: features.get(name) for name in required}])
     pipeline = payload["pipeline"]
+    limitations = [
+        "Candidate artifact; not yet promoted to production",
+        "Restated training values may not be point-in-time",
+        "No prediction interval is attached to this Phase 3 endpoint yet",
+    ]
     if payload["kind"] == "classification":
-        probability = float(pipeline.predict_proba(frame)[0, 1])
-        result = {"probability": probability}
+        raw_probability = float(pipeline.predict_proba(frame)[0, 1])
+        calibrator = payload.get("calibrator")
+        if calibrator is not None:
+            # Serve the Platt-calibrated probability the reported Brier/F1
+            # were computed with; keep the raw value visible alongside.
+            probability = float(calibrator.predict_proba([[raw_probability]])[0, 1])
+            result = {"probability": probability,
+                      "probability_raw": raw_probability,
+                      "calibrated": True,
+                      "calibration": payload.get("calibration")}
+        else:
+            # Pre-fix artifact: say so instead of presenting the raw
+            # probability as if it were the calibrated one.
+            result = {"probability": raw_probability,
+                      "probability_raw": raw_probability,
+                      "calibrated": False,
+                      "calibration": None}
+            limitations.append(
+                "Artifact predates calibrator persistence; probability is "
+                "uncalibrated and does not match reported calibrated metrics")
     else:
         raw = float(pipeline.predict(frame)[0])
         if payload["kind"] == "level":
@@ -111,9 +135,5 @@ def predict_phase3(target: str, features: dict[str, Any]) -> dict:
         "training_target_max": payload["metadata"].get("training_target_max"),
         "missing_features_imputed": missing,
         "production_replacement": False,
-        "limitations": [
-            "Candidate artifact; not yet promoted to production",
-            "Restated training values may not be point-in-time",
-            "No prediction interval is attached to this Phase 3 endpoint yet",
-        ],
+        "limitations": limitations,
     }

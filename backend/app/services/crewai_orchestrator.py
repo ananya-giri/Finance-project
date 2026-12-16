@@ -334,9 +334,10 @@ class FinancialCrewOrchestrator:
         ticker = ticker.upper().strip()
         logger.info(f"Starting CrewAI analysis for ticker: {ticker}")
 
-        # Inject DB session into tool module-level context
-        tools_module._current_db = db
-        tools_module._current_ticker = ticker
+        # Inject DB session + ticker scope into the per-run tool
+        # context (contextvars: concurrent crew runs cannot overwrite
+        # each other's scope; see langchain_tools).
+        tools_module.set_tool_context(db=db, ticker=ticker)
 
         try:
             crew = self.create_financial_analysis_crew(ticker)
@@ -374,6 +375,5 @@ class FinancialCrewOrchestrator:
                 "agent_outputs": {}
             }
         finally:
-            # Clean up injected DB context
-            tools_module._current_db = None
-            tools_module._current_ticker = None
+            # Clean up this run's tool context only
+            tools_module.clear_tool_context()

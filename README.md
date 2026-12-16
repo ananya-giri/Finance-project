@@ -63,10 +63,14 @@ npm run build      # production build (served by the backend if present)
 | `GOOGLE_API_KEY` | Optional Gemini narration (backend/.env; never commit) |
 | `GEMINI_MODEL` | Gemini model name |
 
-Model artifacts (`backend/models/*.pkl`) and the binary database are not
-in version control. A fresh clone reports ML unavailable honestly until
-models are trained/copied (`ml/train_phase2_models.py`) and production
-data is seeded (`backend/repair_production_data.py` plus ingestion).
+Model artifacts (`backend/models/*.pkl`) and the binary database are
+local-only: never commit or push `data/fintech.db`, `data/chroma_db/`
+or uploaded filing texts. A fresh clone reports ML unavailable
+honestly until models are trained/copied
+(`ml/train_phase2_models.py`) and the production corpus is rebuilt
+locally — exact cleanup + SEC-ingest commands, prerequisites and
+verification counts are in
+[docs/production-data-rebuild.md](docs/production-data-rebuild.md).
 
 ## Tests
 

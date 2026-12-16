@@ -16,9 +16,9 @@ class FinancialStatement(Base):
     fiscal_period = Column(String(30), nullable=False)   # e.g., '2024-FY', '2025-Q1'
     fiscal_date = Column(Date, nullable=False)
 
-    currency = Column(String(10), default="USD")
+    currency = Column(String(10))  # no default: set from the reporter, else NULL
     raw_data_json = Column(Text, nullable=False)        # Full JSON key-value line items
-    source = Column(String(50), default="SEC_EDGAR")    # SEC_EDGAR, YFINANCE, CSV_UPLOAD, XLSX_UPLOAD
+    source = Column(String(50))    # SEC_EDGAR, YFINANCE, CSV_UPLOAD, XLSX_UPLOAD; no default, provenance must be stated
 
     created_at = Column(DateTime, default=datetime.utcnow)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
