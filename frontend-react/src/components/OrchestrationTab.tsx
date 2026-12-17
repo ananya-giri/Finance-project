@@ -1,7 +1,6 @@
-import React, { useEffect, useState } from 'react';
-import { fetchLatestOrchestration, runOrchestration } from '../services/api';
-import { Bot, Play, CheckCircle2, RefreshCw, AlertTriangle, Terminal, ArrowRight, Layers } from 'lucide-react';
-import { RagAgenticPipelineView } from './RagAgenticPipelineView';
+import React, { useState } from 'react';
+import { runOrchestration } from '../services/api';
+import { Bot, Play, CheckCircle2, RefreshCw, AlertTriangle, Terminal } from 'lucide-react';
 
 interface OrchestrationTabProps {
   selectedTicker: string;
@@ -13,7 +12,7 @@ const AGENT_LABELS: Record<string, string> = {
   geopolitical_risk: 'Geopolitical Risk',
   industry_intelligence: 'Industry Intelligence',
   forecasting: 'Forecasting',
-  recommendation: 'Performance & Mitigation',
+  recommendation: 'Recommendation',
   explainability: 'Explainability',
 };
 
@@ -27,26 +26,6 @@ export const OrchestrationTab: React.FC<OrchestrationTabProps> = ({ selectedTick
   const [running, setRunning] = useState(false);
   const [result, setResult] = useState<any>(null);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    fetchLatestOrchestration(selectedTicker)
-      .then((res) => {
-        if (cancelled) return;
-        setError(null);
-        if (res?.status === 'FOUND' && res?.dossier?.context_handoffs?.length > 0) {
-          setResult(res.dossier);
-        } else {
-          setResult(null);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setResult(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedTicker]);
 
   const handleRun = async () => {
     setRunning(true);
@@ -72,10 +51,11 @@ export const OrchestrationTab: React.FC<OrchestrationTabProps> = ({ selectedTick
             <Bot className="w-5 h-5" />
           </div>
           <div>
-            <h2 className="text-xl font-black text-slate-800">Multi-Agent RAG &amp; Performance Hub</h2>
+            <h2 className="text-xl font-black text-slate-800">Multi-Agent System Hub</h2>
             <p className="text-xs text-slate-500">
-              RAG QA retrieval + seven specialist agents passing context step-by-step to score enterprise
-              risks and recommend corporate financial performance improvements (no buy/sell/hold calls).
+              Seven deterministic specialist agents: four run in parallel, then forecasting,
+              recommendation and explainability. Confidence is evidence-based; conviction is
+              adjusted for agent disagreement.
             </p>
           </div>
         </div>
@@ -107,10 +87,10 @@ export const OrchestrationTab: React.FC<OrchestrationTabProps> = ({ selectedTick
           <div className="clay-card p-6">
             <div className="flex flex-wrap items-center gap-4 mb-3">
               <span className="text-2xl font-black text-slate-800">
-                {(result.performance_posture || result.consensus_stance)?.replace(/_/g, ' ')}
+                {result.consensus_stance?.replace('_', ' ')}
               </span>
               <span className="clay-badge bg-indigo-100 text-indigo-800">
-                evidence-adjusted health index {result.conviction_score?.toFixed(1)}%
+                adjusted conviction {result.conviction_score?.toFixed(1)}%
               </span>
               <span className="clay-badge bg-slate-100 text-slate-700">{result.status}</span>
               <span className="text-xs text-slate-500">
@@ -125,7 +105,7 @@ export const OrchestrationTab: React.FC<OrchestrationTabProps> = ({ selectedTick
               <p className="text-xs text-slate-600 mt-2">
                 Consensus: weighted signal {consensus.weighted_mean_signal}, disagreement{' '}
                 {consensus.disagreement}, mean agent confidence{' '}
-                {(consensus.mean_agent_confidence * 100).toFixed(0)}%, base health index{' '}
+                {(consensus.mean_agent_confidence * 100).toFixed(0)}%, base conviction{' '}
                 {(consensus.base_confidence * 100).toFixed(1)}% → adjusted{' '}
                 {(consensus.adjusted_confidence * 100).toFixed(1)}%.
                 {consensus.failed_agents?.length > 0
@@ -134,23 +114,6 @@ export const OrchestrationTab: React.FC<OrchestrationTabProps> = ({ selectedTick
               </p>
             )}
           </div>
-
-          <RagAgenticPipelineView
-            mode="orchestrator"
-            runId={result.run_id}
-            ticker={result.ticker}
-            ragPipeline={result.rag_pipeline}
-            contextHandoffs={result.context_handoffs || []}
-            scoredRisks={result.scored_risks || findings?.recommendation?.data?.scored_risks || []}
-            performanceRecommendations={
-              result.performance_recommendations ||
-              findings?.recommendation?.data?.performance_recommendations ||
-              []
-            }
-            reportArtifacts={result.report_artifacts}
-            abstained={Boolean(result.abstained)}
-            abstentionReasons={findings?.recommendation?.data?.abstention_reasons || []}
-          />
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
             {Object.entries(findings).map(([key, finding]: [string, any]) => (
@@ -210,42 +173,9 @@ export const OrchestrationTab: React.FC<OrchestrationTabProps> = ({ selectedTick
         </>
       ) : (
         !error && (
-          <div className="clay-card p-6 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h3 className="text-sm font-black text-slate-800 flex items-center gap-2">
-                  <Layers className="w-4 h-4 text-indigo-600" />
-                  RAG + Agentic Context-Passing Pipeline Blueprint ({selectedTicker})
-                </h3>
-                <p className="text-xs text-slate-500 mt-0.5">
-                  Click <b>Run Agents on {selectedTicker}</b> above to execute the live pipeline and inspect passed context payloads.
-                </p>
-              </div>
-              <button
-                onClick={handleRun}
-                disabled={running}
-                className="clay-btn clay-btn-primary py-2 px-4 text-xs font-bold"
-              >
-                <Play className="w-3.5 h-3.5" /> Run Now
-              </button>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              {[
-                'RAG QA Tool (ChromaDB + SQLite)',
-                'Status & Financial Health',
-                'Market, Macro & Geo Info',
-                'Forecasting & Risk Scoring',
-                'Performance & Mitigation Agent',
-                'Explainability + JSON/PDF Report',
-              ].map((stage, i, arr) => (
-                <React.Fragment key={stage}>
-                  <span className="px-3 py-1.5 rounded-xl bg-white border border-slate-200 font-bold text-slate-700 shadow-sm">
-                    {stage}
-                  </span>
-                  {i < arr.length - 1 && <ArrowRight className="w-3.5 h-3.5 text-indigo-500" />}
-                </React.Fragment>
-              ))}
-            </div>
+          <div className="clay-card p-6 text-xs text-slate-500">
+            No run yet for {selectedTicker}. Trigger a run to see real agent outputs — status,
+            evidence-based confidence, consensus disagreement and adjusted conviction.
           </div>
         )
       )}

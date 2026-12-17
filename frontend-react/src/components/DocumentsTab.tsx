@@ -10,9 +10,8 @@ interface DocumentsTabProps {
 }
 
 const DOC_TYPES = [
-  'ANNUAL_REPORT', 'QUARTERLY_REPORT', 'STATUS_REPORT', 'RISK_REPORT',
-  'INCOME_STATEMENT', 'BALANCE_SHEET', 'CASH_FLOW',
-  'INVESTOR_PRESENTATION', 'EARNINGS_CALL_TRANSCRIPT',
+  'ANNUAL_REPORT', 'QUARTERLY_REPORT', 'INCOME_STATEMENT', 'BALANCE_SHEET',
+  'CASH_FLOW', 'INVESTOR_PRESENTATION', 'EARNINGS_CALL_TRANSCRIPT',
 ];
 
 export const DocumentsTab: React.FC<DocumentsTabProps> = ({ documents, selectedTicker, onRefreshDocuments }) => {
@@ -61,7 +60,7 @@ export const DocumentsTab: React.FC<DocumentsTabProps> = ({ documents, selectedT
           <div>
             <h2 className="text-xl font-black text-slate-800">Document Upload & Parsing</h2>
             <p className="text-xs text-slate-500">
-              Upload PDF, PPTX (Status Reports), TXT, MD, or tabular filings. Automatically verifies ticker alignment, creates chunks &amp; BGE-small embeddings, and stores in ChromaDB + SQLite RAG.
+              Upload PDF, TXT, or MD documents. Automatically computes SHA-256 integrity hash, parses text chunks, and indexes it for evidence search and traceability.
             </p>
           </div>
         </div>
@@ -91,7 +90,7 @@ export const DocumentsTab: React.FC<DocumentsTabProps> = ({ documents, selectedT
             <div className="border-2 border-dashed border-slate-300 hover:border-indigo-400 rounded-2xl p-6 text-center cursor-pointer transition-colors bg-white/40">
               <input
                 type="file"
-                accept=".pdf,.pptx,.txt,.md,.json,.csv,.xlsx,.xls"
+                accept=".pdf,.txt,.md,.json,.csv,.xlsx,.xls"
                 onChange={(e) => {
                   if (e.target.files && e.target.files[0]) {
                     setFile(e.target.files[0]);
@@ -105,7 +104,7 @@ export const DocumentsTab: React.FC<DocumentsTabProps> = ({ documents, selectedT
                 <p className="text-xs font-bold text-slate-700">
                   {file ? file.name : 'Click or drag file here'}
                 </p>
-                <p className="text-[10px] text-slate-400 mt-1">PDF, PPTX, TXT, CSV, XLSX up to 25MB</p>
+                <p className="text-[10px] text-slate-400 mt-1">PDF, TXT, CSV, XLSX up to 25MB</p>
               </label>
             </div>
 
