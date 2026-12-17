@@ -16,10 +16,8 @@ class OrchestrationRun(Base):
     status = Column(String(30), nullable=False, default="COMPLETED") # PENDING, RUNNING, COMPLETED, PARTIAL, FAILED
     run_mode = Column(String(40), nullable=True, default="orchestrator_v2")
 
-    # Corporate Financial Performance Posture: SCALE_AND_REINVEST, OPTIMIZE_AND_GROW,
-    # STABILIZE_AND_OPTIMIZE, DELEVERAGE_AND_MITIGATE, LIQUIDITY_AND_TURNAROUND,
-    # RISK_MITIGATION_PRIORITY, OPTIMIZE_AND_STABILIZE, INSUFFICIENT_EVIDENCE
-    consensus_stance = Column(String(40), nullable=False, default="INSUFFICIENT_EVIDENCE")
+    # Synthesized Stance: STRONG_BUY, BUY, HOLD, REDUCE, RISK_OFF, INSUFFICIENT_EVIDENCE
+    consensus_stance = Column(String(30), nullable=False, default="HOLD")
     confidence_score = Column(Float, nullable=False, default=0.85)
     success_rate = Column(Float, nullable=True)
     schema_validity_rate = Column(Float, nullable=True)

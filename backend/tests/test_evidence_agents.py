@@ -24,7 +24,7 @@ class EvidenceAgentTests(unittest.TestCase):
         for output in result["agents"]:
             self.assertEqual(validate_agent_output(output),[])
         self.assertIn(result["recommendation"]["results"]["stance"],
-                      {"INSUFFICIENT_EVIDENCE", "SCALE_AND_REINVEST", "OPTIMIZE_AND_STABILIZE", "RISK_MITIGATION_PRIORITY"})
+                      {"INSUFFICIENT_EVIDENCE","HOLD","BUY","SELL"})
         news=[a for a in result["agents"] if a["agent"]=="news_event"][0]
         self.assertEqual(news["status"],"unavailable")
 

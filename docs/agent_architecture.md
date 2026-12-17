@@ -1,9 +1,9 @@
 # FinIntel Agent Architecture — Roadmap Phase 4
 
-## RAG + Agentic Context-Passing Pipeline
-Both `EvidenceSupervisor` (`POST /api/agents/evidence-weighted/{ticker}`) and `OrchestratorAgent` (`POST /api/orchestration/run`) implement a two-layer RAG + Agentic pipeline:
-1. **RAG Layer**: Historical filings, transcripts, risk reports, and `.pptx` status reports -> extraction & verification -> chunking -> `BAAI/bge-small-en-v1.5` embeddings -> ChromaDB + SQLite Hybrid Index -> **RAG QA Tool**.
-2. **Agentic Context-Passing Layer**: Specialist agents pass explicit context payloads step-by-step (`context_handoffs`), feeding into Risk Scoring (`scored_risks`), Corporate Financial Performance Improvement & Mitigation (`performance_recommendations`, replacing stock Buy/Sell/Hold calls), Explainability, and JSON/PDF Reporting (`GET /api/reports/multi-agent/{run_id}/json` and `/pdf`).
+## Supervisor
+`backend/app/services/evidence_agents.py` implements an evidence-weighted supervisor alongside the legacy orchestrator. Independent agents run in parallel with timeouts and failure isolation. Financial health and scenario/risk run after their dependencies. Recommendation runs last and may abstain.
+
+Endpoint: `POST /api/agents/evidence-weighted/{ticker}` with optional `query` and ML `features`.
 
 ## Strict output contract
 Every agent returns `evidence-agent-v1`:

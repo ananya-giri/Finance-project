@@ -22,9 +22,6 @@ from backend.app.services.agents.forecasting_agent import ForecastingAgent
 from backend.app.services.agents.recommendation_agent import RecommendationAgent
 from backend.app.services.agents.explainability_agent import ExplainabilityAgent
 from backend.app.services.decision_engine import detect_disagreement
-from backend.app.services.performance_advisory import make_handoff, posture_to_signal
-from backend.app.services.rag_service import RAGService
-from backend.app.services.reporting_service import build_json_report
 from backend.app.models.multi_agent import OrchestrationRun, AgentExecutionTrace
 
 logger = logging.getLogger("orchestrator_agent")
@@ -102,7 +99,6 @@ class OrchestratorAgent(BaseAgent):
 
         traces: List[Dict[str, Any]] = []
         message_bus: List[Dict[str, Any]] = []
-        context_handoffs: List[Dict[str, Any]] = []
 
         def log_message(sender: str, recipient: str, msg: str):
             message_bus.append({
@@ -112,95 +108,10 @@ class OrchestratorAgent(BaseAgent):
                 "message": msg
             })
 
-        def record_handoff(
-            *,
-            phase: str,
-            from_agent: str,
-            to_agent: str,
-            context_artifact: str,
-            summary: str,
-            fields_passed: List[str],
-            payload_preview: Dict[str, Any],
-            rag_citations_count: int = 0,
-            status: str = "DELIVERED",
-        ):
-            handoff = make_handoff(
-                step=len(context_handoffs) + 1,
-                phase=phase,
-                from_agent=from_agent,
-                to_agent=to_agent,
-                context_artifact=context_artifact,
-                summary=summary,
-                fields_passed=fields_passed,
-                payload_preview=payload_preview,
-                rag_citations_count=rag_citations_count,
-                status=status,
-            )
-            context_handoffs.append(handoff)
-            log_message(from_agent, to_agent, f"[{context_artifact}] {summary}")
-
-        log_message("Orchestrator", "System", f"Initialized RAG + Agentic workflow for ticker '{ticker}' (Run ID: {run_id}).")
-
-        # PHASE 0: RAG QA Tool Retrieval from Vector Store (ChromaDB + SQLite Hybrid Index)
-        rag_evidence_list: List[Dict[str, Any]] = []
-        rag_status_info: Dict[str, Any] = {}
-        rag_query = f"{ticker} financial performance risks margin cost optimization supply chain"
-        if db is not None:
-            try:
-                rag_status_info = RAGService.get_rag_status(db)
-            except Exception:
-                rag_status_info = {}
-            try:
-                rag_res = RAGService.search_evidence(db=db, query=rag_query, ticker=ticker, top_k=4)
-                rag_evidence_list = rag_res.get("evidence") or []
-            except Exception as rag_exc:
-                logger.warning(f"[ORCHESTRATOR] RAG QA lookup skipped for {ticker}: {rag_exc}")
-        context.set_shared("rag_evidence", rag_evidence_list)
-        rag_pipeline = {
-            "status": rag_status_info.get("status", "UNAVAILABLE" if db is None else "EMPTY"),
-            "embedding_model": rag_status_info.get("embedding_model", "BAAI/bge-small-en-v1.5"),
-            "persistence_type": rag_status_info.get("persistence_type", "Hybrid SQLite + ChromaDB"),
-            "total_documents_count": rag_status_info.get("total_documents_count", 0),
-            "indexed_documents_count": rag_status_info.get("indexed_documents_count", 0),
-            "total_chunks_stored": rag_status_info.get("total_chunks_stored", 0),
-            "chroma_db": rag_status_info.get("chroma_db", {}),
-            "query": rag_query,
-            "retrieved_citations_count": len(rag_evidence_list),
-            "citations": [
-                {
-                    "document_id": ev.get("document_id"),
-                    "title": ev.get("title"),
-                    "doc_type": ev.get("doc_type"),
-                    "fiscal_period": ev.get("fiscal_period"),
-                    "similarity_score": ev.get("similarity_score"),
-                    "verification_status": (ev.get("metadata") or {}).get("verification_status"),
-                    "snippet": (ev.get("text") or "")[:180],
-                }
-                for ev in rag_evidence_list
-            ],
-        }
-        record_handoff(
-            phase="RAG Retrieval",
-            from_agent="RAG QA Tool (ChromaDB + Hybrid Index)",
-            to_agent="Specialist & Mitigation Agents",
-            context_artifact="rag_evidence",
-            summary=(
-                f"Retrieved {len(rag_evidence_list)} verified filing chunk(s) for '{ticker}'."
-                if rag_evidence_list else
-                f"No verified document chunks matched '{ticker}'; downstream agents notified of empty RAG context."
-            ),
-            fields_passed=["citations", "similarity_scores", "verification_status", "snippets"],
-            payload_preview={
-                "citations_count": len(rag_evidence_list),
-                "top_titles": [c["title"] for c in rag_pipeline["citations"][:3]],
-                "index_status": rag_pipeline["status"],
-            },
-            rag_citations_count=len(rag_evidence_list),
-            status="DELIVERED" if rag_evidence_list else "EMPTY",
-        )
+        log_message("Orchestrator", "System", f"Initialized multi-agent orchestration session for ticker '{ticker}' (Run ID: {run_id}).")
 
         # PHASE 1: Parallel Fundamental & Environmental Gathering
-        log_message("Orchestrator", "Phase 1 Agents", "Dispatching Phase 1: Status/financial health, macro monitoring, geopolitical risk, and industry intelligence.")
+        log_message("Orchestrator", "Phase 1 Agents", "Dispatching Phase 1: Fundamental financial analysis, macro monitoring, geopolitical risk, and industry intelligence.")
 
         fin_agent = AgentRegistry.get_agent("FINANCIAL_ANALYSIS") or FinancialAnalysisAgent()
         econ_agent = AgentRegistry.get_agent("ECONOMIC_INTELLIGENCE") or EconomicIntelligenceAgent()
@@ -227,68 +138,14 @@ class OrchestratorAgent(BaseAgent):
             }
         context.set_shared("_agent_results", agent_meta_bus)
 
-        fin_ms = res_fin.data.get("metrics_summary") or {}
-        fin_sc = res_fin.data.get("scorecard") or {}
-        record_handoff(
-            phase="Phase 1 -> Phase 2",
-            from_agent=fin_agent.name,
-            to_agent="Forecasting & Scoring Agent",
-            context_artifact="financial_analysis",
-            summary=f"Passed financial baseline ({res_fin.status}, composite {fin_sc.get('composite_financial_score', 'N/A')}/100, margin {fin_ms.get('latest_operating_margin_pct', 'N/A')}%).",
-            fields_passed=["latest_revenue", "latest_operating_margin_pct", "revenue_cagr_pct", "latest_debt_to_equity", "scorecard"],
-            payload_preview={
-                "composite_score": fin_sc.get("composite_financial_score"),
-                "operating_margin_pct": fin_ms.get("latest_operating_margin_pct"),
-                "revenue_cagr_pct": fin_ms.get("revenue_cagr_pct"),
-                "verdict": res_fin.data.get("verdict"),
-            },
-            status="DELIVERED" if res_fin.status in {"COMPLETED", "INCOMPLETE"} else res_fin.status,
-        )
-        record_handoff(
-            phase="Phase 1 -> Phase 2",
-            from_agent=econ_agent.name,
-            to_agent="Forecasting & Mitigation Agents",
-            context_artifact="economic_intelligence",
-            summary=f"Passed macro regime '{res_econ.data.get('macro_regime', 'N/A')}' (Macro Health {res_econ.data.get('macro_health_score', 'N/A')}/100).",
-            fields_passed=["macro_regime", "macro_health_score", "key_metrics", "sensitivities"],
-            payload_preview={
-                "macro_regime": res_econ.data.get("macro_regime"),
-                "macro_health_score": res_econ.data.get("macro_health_score"),
-                "fed_funds_rate_pct": (res_econ.data.get("key_metrics") or {}).get("fed_funds_rate_pct"),
-            },
-            status="DELIVERED" if res_econ.status in {"COMPLETED", "INCOMPLETE"} else res_econ.status,
-        )
-        record_handoff(
-            phase="Phase 1 -> Phase 3",
-            from_agent=geo_agent.name,
-            to_agent="Performance & Mitigation Agent",
-            context_artifact="geopolitical_risk",
-            summary=f"Passed geopolitical risk profile (GRI {res_geo.data.get('geopolitical_risk_index', 'N/A')}/100, {res_geo.data.get('risk_level', 'N/A')}).",
-            fields_passed=["geopolitical_risk_index", "risk_level", "resilience_rating", "top_risk_events"],
-            payload_preview={
-                "gri": res_geo.data.get("geopolitical_risk_index"),
-                "risk_level": res_geo.data.get("risk_level"),
-                "events": res_geo.data.get("total_geopolitical_events"),
-            },
-            status="DELIVERED" if res_geo.status in {"COMPLETED", "INCOMPLETE"} else res_geo.status,
-        )
-        record_handoff(
-            phase="Phase 1 -> Phase 2",
-            from_agent=ind_agent.name,
-            to_agent="Forecasting & Mitigation Agents",
-            context_artifact="industry_intelligence",
-            summary=f"Passed sector proxy & moat context (Moat {res_ind.data.get('competitive_moat', {}).get('rating', 'N/A')}, Sector Proxy {res_ind.data.get('sector_growth_proxy_pct', 'N/A')}%).",
-            fields_passed=["sector_growth_proxy_pct", "competitive_moat", "lifecycle_phase", "industry_health_score"],
-            payload_preview={
-                "moat_rating": (res_ind.data.get("competitive_moat") or {}).get("rating"),
-                "industry_health_score": res_ind.data.get("industry_health_score"),
-                "sector_growth_proxy_pct": res_ind.data.get("sector_growth_proxy_pct"),
-            },
-            status="DELIVERED" if res_ind.status in {"COMPLETED", "INCOMPLETE"} else res_ind.status,
-        )
+        log_message(fin_agent.name, "Orchestrator", f"Historical analysis {res_fin.status}. Composite score: {res_fin.data.get('scorecard', {}).get('composite_financial_score', 'N/A')}/100.")
+        log_message(econ_agent.name, "Orchestrator", f"Macro intelligence {res_econ.status}. Regime: {res_econ.data.get('macro_regime', 'N/A')}.")
+        log_message(geo_agent.name, "Orchestrator", f"Geopolitical evaluation {res_geo.status}. GRI: {res_geo.data.get('geopolitical_risk_index', 'N/A')}/100.")
+        log_message(ind_agent.name, "Orchestrator", f"Industry dynamics {res_ind.status}. Moat: {res_ind.data.get('competitive_moat', {}).get('rating', 'N/A')}.")
         log_message("Orchestrator", "Phase 1 Agents", f"Phase 1 parallel wall time {phase1_ms}ms (sum of agent times {sum(r.execution_time_ms for r in phase1_results)}ms).")
 
         # PHASE 2: Predictive Forecasting & Multi-Scenario Projections
+        log_message("Orchestrator", "Forecasting Agent", "Dispatching Phase 2: Generating Bull, Base, and Bear 3-year forward financial projections.")
         fc_agent = AgentRegistry.get_agent("FORECASTING") or ForecastingAgent()
         res_fc = _run_with_timeout(fc_agent, context, _AGENT_TIMEOUT_S)
         traces.append(res_fc.to_dict())
@@ -300,63 +157,21 @@ class OrchestratorAgent(BaseAgent):
             "signal": res_fc.signal,
         }
         context.set_shared("_agent_results", agent_meta_bus)
-        base_cagr_val = res_fc.data.get("scenarios", {}).get("base_case", {}).get("assumed_growth_cagr_pct")
-        record_handoff(
-            phase="Phase 2 -> Phase 3",
-            from_agent=fc_agent.name,
-            to_agent="Performance & Mitigation Agent",
-            context_artifact="forecasting",
-            summary=f"Passed 3-yr Bull/Base/Bear projections & ML profit signal ({res_fc.status}, Base CAGR {base_cagr_val}%).",
-            fields_passed=["scenarios", "baseline_metrics", "ml_profit_forecast", "sensitivity_analysis"],
-            payload_preview={
-                "base_3y_cagr_pct": base_cagr_val,
-                "ml_available": (res_fc.data.get("ml_profit_forecast") or {}).get("available"),
-            },
-            rag_citations_count=len(rag_evidence_list),
-            status="DELIVERED" if res_fc.status in {"COMPLETED", "INCOMPLETE"} else res_fc.status,
-        )
+        log_message(fc_agent.name, "Orchestrator", f"Projections {res_fc.status}. Base 3-Yr CAGR: {res_fc.data.get('scenarios', {}).get('base_case', {}).get('assumed_growth_cagr_pct', 'N/A')}%.")
 
-        # PHASE 3: Corporate Performance Improvement & Mitigation Synthesis
+        # PHASE 3: Strategic Recommendation Formulation
+        log_message("Orchestrator", "Recommendation Agent", "Dispatching Phase 3: Formulating strategic recommendations and capital allocation directives.")
         recom_agent = AgentRegistry.get_agent("RECOMMENDATION") or RecommendationAgent()
         res_recom = _run_with_timeout(recom_agent, context, _AGENT_TIMEOUT_S)
         traces.append(res_recom.to_dict())
-        scored_risks = res_recom.data.get("scored_risks") or []
-        perf_recs = res_recom.data.get("performance_recommendations") or []
-        posture_val = res_recom.data.get("performance_posture") or res_recom.data.get("strategic_stance", "N/A")
-        record_handoff(
-            phase="Phase 3 -> Phase 4",
-            from_agent=recom_agent.name,
-            to_agent="Explainability Agent",
-            context_artifact="recommendation",
-            summary=f"Passed scored risks ({len(scored_risks)}) & performance recommendations ({len(perf_recs)}) with posture {posture_val}.",
-            fields_passed=["performance_posture", "conviction_index", "component_scores", "scored_risks", "performance_recommendations"],
-            payload_preview={
-                "performance_posture": posture_val,
-                "health_index": res_recom.data.get("conviction_index"),
-                "recommendations_count": len(perf_recs),
-                "scored_risks_count": len(scored_risks),
-            },
-            rag_citations_count=res_recom.data.get("rag_citations_used", 0),
-            status="DELIVERED" if res_recom.status in {"COMPLETED", "INCOMPLETE"} else res_recom.status,
-        )
+        log_message(recom_agent.name, "Orchestrator", f"Recommendation finalized ({res_recom.status}): Stance is {res_recom.data.get('strategic_stance', 'N/A')} (Conviction: {res_recom.data.get('conviction_index', 'N/A')}/100).")
 
         # PHASE 4: Transparency & Explainability Attribution
+        log_message("Orchestrator", "Explainability Agent", "Dispatching Phase 4: Synthesizing causal chain, factor weights, and counter-factual trigger sensitivity.")
         exp_agent = AgentRegistry.get_agent("EXPLAINABILITY") or ExplainabilityAgent()
         res_exp = _run_with_timeout(exp_agent, context, _AGENT_TIMEOUT_S)
         traces.append(res_exp.to_dict())
-        record_handoff(
-            phase="Phase 4 -> Phase 5",
-            from_agent=exp_agent.name,
-            to_agent="Reporting Agent (JSON & PDF)",
-            context_artifact="explainability",
-            summary=f"Passed exact factor attribution (gap {res_exp.data.get('faithfulness_gap_pts')} pts) & {len(res_exp.data.get('counterfactual_triggers') or [])} posture counterfactual(s).",
-            fields_passed=["factor_attribution", "causal_chain", "counterfactual_triggers", "faithfulness_gap_pts"],
-            payload_preview={
-                "faithfulness_gap_pts": res_exp.data.get("faithfulness_gap_pts"),
-                "counterfactuals_count": len(res_exp.data.get("counterfactual_triggers") or []),
-            },
-            status="DELIVERED" if res_exp.status in {"COMPLETED", "INCOMPLETE"} else res_exp.status,
-        )
+        log_message(exp_agent.name, "Orchestrator", f"Explainability breakdown {res_exp.status} with step-by-step causal chain and trigger thresholds.")
 
         # PHASE 5: Consensus Arbitration & Telemetry Assembly
         total_time_ms = int((time.perf_counter() - start_time) * 1000)
@@ -364,13 +179,13 @@ class OrchestratorAgent(BaseAgent):
         base_confidence = (res_recom.data.get("conviction_index") or 0.0) / 100.0
         consensus = _consensus(all_results, base_confidence)
 
-        recom_abstained = bool(res_recom.data.get("abstained")) or posture_val == "INSUFFICIENT_EVIDENCE"
+        recom_abstained = bool(res_recom.data.get("abstained")) or res_recom.data.get("strategic_stance") == "INSUFFICIENT_EVIDENCE"
         abstained = recom_abstained or consensus["abstained"]
         if abstained:
             consensus_stance = "INSUFFICIENT_EVIDENCE"
             confidence = 0.0
         else:
-            consensus_stance = res_recom.data.get("performance_posture") or res_recom.data.get("strategic_stance", "STABILIZE_AND_OPTIMIZE")
+            consensus_stance = res_recom.data.get("strategic_stance", "HOLD")
             confidence = consensus["adjusted_confidence"]
 
         any_degraded = bool(
@@ -406,8 +221,8 @@ class OrchestratorAgent(BaseAgent):
         }
 
         executive_summary = (
-            f"RAG + Multi-Agent Orchestration completed for {ticker} in {total_time_ms}ms across 7 specialist agents and RAG QA retrieval. "
-            f"Corporate Performance Posture is '{consensus_stance.replace('_', ' ')}' with an evidence-adjusted score of {confidence*100:.1f}%. "
+            f"Multi-Agent Orchestration completed for {ticker} in {total_time_ms}ms across 7 specialized AI agents. "
+            f"The unified consensus stance is '{consensus_stance.replace('_', ' ')}' with an epistemic conviction of {confidence*100:.1f}%. "
             f"Financial score: {res_fin.data.get('scorecard', {}).get('composite_financial_score', 'unavailable')}/100, "
             f"geopolitical risk GRI: {res_geo.data.get('geopolitical_risk_index', 'unavailable')}/100, "
             f"projected Base 3-year Revenue CAGR: "
@@ -415,24 +230,6 @@ class OrchestratorAgent(BaseAgent):
             f"Agent disagreement {consensus['disagreement']:.2f}, "
             f"{len(consensus['failed_agents'])} failed, {len(consensus['unavailable_agents'])} unavailable, "
             f"{len(consensus['incomplete_agents'])} incomplete."
-        )
-
-        report_artifacts = {
-            "json_url": f"/api/reports/multi-agent/{run_id}/json",
-            "pdf_url": f"/api/reports/multi-agent/{run_id}/pdf",
-            "formats": ["JSON", "PDF"],
-            "status": "READY",
-        }
-        record_handoff(
-            phase="Phase 5 (Reporting)",
-            from_agent="Reporting Agent",
-            to_agent="Risk & Performance Report (JSON & PDF)",
-            context_artifact="final_report",
-            summary=f"Compiled downloadable JSON & PDF Risk & Performance Improvement Report for {ticker} ({consensus_stance}).",
-            fields_passed=["scored_risks", "performance_recommendations", "context_handoffs", "rag_pipeline", "explainability"],
-            payload_preview=report_artifacts,
-            rag_citations_count=len(rag_evidence_list),
-            status="READY",
         )
 
         dossier_payload = {
@@ -443,17 +240,11 @@ class OrchestratorAgent(BaseAgent):
             "telemetry": telemetry,
             "phase1_parallel_ms": phase1_ms,
             "consensus_stance": consensus_stance,
-            "performance_posture": consensus_stance,
             "abstained": abstained,
             "conviction_score": round(confidence * 100.0, 1),
             "total_execution_ms": total_time_ms,
             "timestamp": datetime.utcnow().isoformat(),
             "executive_summary": executive_summary,
-            "rag_pipeline": rag_pipeline,
-            "context_handoffs": context_handoffs,
-            "scored_risks": scored_risks,
-            "performance_recommendations": perf_recs,
-            "report_artifacts": report_artifacts,
             "agent_findings": {
                 "financial_analysis": res_fin.to_dict(),
                 "economic_intelligence": res_econ.to_dict(),
@@ -466,7 +257,6 @@ class OrchestratorAgent(BaseAgent):
             "inter_agent_messages": message_bus,
             "orchestrator_metadata": self.get_metadata()
         }
-        dossier_payload["report_preview"] = build_json_report(dossier_payload)
 
         if db is not None:
             try:
@@ -626,9 +416,12 @@ def _agent_signal(result) -> Optional[float]:
     cagr = ((data.get("scenarios") or {}).get("base_case") or {}).get("assumed_growth_cagr_pct")
     if cagr is not None:
         return max(-1.0, min(1.0, float(cagr) / 15.0))
-    stance = data.get("performance_posture") or data.get("strategic_stance")
+    stance = data.get("strategic_stance")
     if stance:
-        return posture_to_signal(stance)
+        if str(stance).upper() == "INSUFFICIENT_EVIDENCE":
+            return None
+        return {"STRONG_BUY": 1.0, "BUY": 0.6, "HOLD": 0.0,
+                "REDUCE": -0.6, "SELL": -1.0, "RISK_OFF": -1.0}.get(str(stance).upper(), 0.0)
     regime = str(data.get("macro_regime", "")).upper()
     if regime and regime != "UNAVAILABLE":
         if any(w in regime for w in ("EXPANSION", "GROWTH", "BULL", "EASING")):

@@ -16,8 +16,7 @@ FRESHNESS_POLICIES: dict[str, dict[str, float]] = {
     "news": {"fresh_days": 2.0, "aging_days": 7.0, "stale_days": 14.0, "floor": 0.25},
     "market_price": {"fresh_days": 4.0, "aging_days": 10.0, "stale_days": 30.0, "floor": 0.25},
     "macro": {"fresh_days": 45.0, "aging_days": 90.0, "stale_days": 180.0, "floor": 0.30},
-    # Annual reports cover a 365-day fiscal cycle plus ~90-100d reporting lag; match document_rag annual tolerance.
-    "financial_filing": {"fresh_days": 120.0, "aging_days": 365.0, "stale_days": 465.0, "floor": 0.30},
+    "financial_filing": {"fresh_days": 120.0, "aging_days": 210.0, "stale_days": 400.0, "floor": 0.30},
     "document_rag": {"fresh_days": 120.0, "aging_days": 365.0, "stale_days": 540.0, "floor": 0.30},
     "ml_model": {"fresh_days": 180.0, "aging_days": 365.0, "stale_days": 540.0, "floor": 0.35},
     "default": {"fresh_days": 30.0, "aging_days": 90.0, "stale_days": 180.0, "floor": 0.30},

@@ -33,14 +33,7 @@ from backend.app.services.decision_engine import (
     detect_disagreement,
     evaluate_abstention,
 )
-from backend.app.services.performance_advisory import (
-    build_performance_recommendations,
-    build_scored_risks,
-    make_handoff,
-    map_signal_to_posture,
-)
 from backend.app.services.phase3_inference import phase3_model_status, predict_phase3
-from backend.app.services.reporting_service import build_json_report
 
 SCHEMA_VERSION = "evidence-agent-v1"
 ALLOWED_STATUSES = {"ok", "incomplete", "unavailable", "failed", "insufficient_evidence"}
@@ -199,7 +192,6 @@ class EvidenceSupervisor:
         market=None,
         timeout_seconds: float = 45.0,
         reference_time: datetime | None = None,
-        db: Any = None,
     ):
         self.sec = sec or SECConnector()
         self.fred = fred or FREDConnector()
@@ -208,108 +200,6 @@ class EvidenceSupervisor:
         self.rag_search = rag_search if rag_search is not None else self._default_rag_search
         self.timeout_seconds = timeout_seconds
         self.reference_time = reference_time
-        self.db = db
-
-    def _stored_financials_fallback(self, ticker: str) -> dict | None:
-        """Build a labelled concepts payload from stored StructuredMetric rows for
-        non-SEC filers (e.g., NSE/BSE tickers like TCS) when SEC EDGAR returns not_found.
-        """
-        if self.db is None:
-            return None
-        session = None
-        try:
-            from sqlalchemy.orm import sessionmaker
-            from backend.app.models.company import Company
-            from backend.app.models.structured_metrics import StructuredMetric
-
-            bind = self.db.get_bind()
-            LocalSession = sessionmaker(autocommit=False, autoflush=False, bind=bind)
-            session = LocalSession()
-
-            t_upper = ticker.upper().strip()
-            comp = session.query(Company).filter(Company.ticker == t_upper).first()
-            rows = (
-                session.query(StructuredMetric)
-                .filter(StructuredMetric.ticker == t_upper, StructuredMetric.period_type == "ANNUAL")
-                .order_by(StructuredMetric.period_end_date.desc())
-                .limit(4)
-                .all()
-            )
-            if not rows:
-                rows = (
-                    session.query(StructuredMetric)
-                    .filter(StructuredMetric.ticker == t_upper)
-                    .order_by(StructuredMetric.period_end_date.desc())
-                    .limit(4)
-                    .all()
-                )
-            if not rows:
-                return None
-
-            concepts: dict[str, list[dict]] = {c: [] for c in CORE_SEC_CONCEPTS}
-            for m in rows:
-                dt = str(m.period_end_date) if m.period_end_date else None
-                prov = {
-                    "source": f"FinIntel Stored Financials ({m.source or 'Yahoo Finance'})",
-                    "source_id": f"{t_upper}:{m.fiscal_period}",
-                    "source_url": "",
-                    "retrieved_at": now(),
-                    "connector_version": SCHEMA_VERSION,
-                }
-
-                def add_item(concept_name: str, val: float | None):
-                    if val is None:
-                        return
-                    concepts[concept_name].append({
-                        "value": float(val),
-                        "filed_date": dt,
-                        "period_end": dt,
-                        "fiscal_period": m.fiscal_period,
-                        "provenance": prov,
-                    })
-
-                add_item("Revenue", m.revenue)
-                add_item("NetIncome", m.net_profit)
-                op_inc = m.ebit if m.ebit is not None else (
-                    m.revenue * m.operating_margin if (m.revenue is not None and m.operating_margin is not None) else None
-                )
-                add_item("OperatingIncome", op_inc)
-                if m.revenue is not None and m.gross_margin is not None:
-                    add_item("GrossProfit", m.revenue * m.gross_margin)
-                add_item("OperatingCashFlow", m.operating_cash_flow)
-                assets = (
-                    m.net_profit / m.roa
-                    if (m.net_profit is not None and m.roa is not None and abs(m.roa) > 1e-6)
-                    else None
-                )
-                equity = (
-                    m.net_profit / m.roe
-                    if (m.net_profit is not None and m.roe is not None and abs(m.roe) > 1e-6)
-                    else None
-                )
-                liabilities = (
-                    equity * m.debt_to_equity
-                    if (equity is not None and m.debt_to_equity is not None)
-                    else (assets * m.debt_ratio if (assets is not None and m.debt_ratio is not None) else None)
-                )
-                add_item("Assets", assets)
-                add_item("Equity", equity)
-                add_item("Liabilities", liabilities)
-                if m.current_ratio is not None and m.current_ratio > 0:
-                    add_item("CurrentAssets", float(m.current_ratio) * 100.0)
-                    add_item("CurrentLiabilities", 100.0)
-
-            return {
-                "status": "ok",
-                "entity_name": comp.name if comp else t_upper,
-                "concepts": concepts,
-                "stored_fallback": True,
-            }
-        except Exception:
-            return None
-        finally:
-            if session is not None:
-                session.close()
 
     @staticmethod
     def _default_rag_search(ticker: str, query: str) -> dict:
@@ -349,32 +239,24 @@ class EvidenceSupervisor:
                 error=f"SEC company_facts error: {exc}",
                 limitations=["SEC Company Facts request failed"],
             )
-        used_stored_fallback = False
         if not isinstance(facts, dict) or facts.get("status") != "ok":
-            if isinstance(facts, dict) and facts.get("status") == "not_found":
-                stored_facts = self._stored_financials_fallback(ticker)
-                if stored_facts is not None:
-                    facts = stored_facts
-                    used_stored_fallback = True
-            if not used_stored_fallback:
-                return agent_output(
-                    "financial_data",
-                    ticker,
-                    "unavailable",
-                    uncertainty=1.0,
-                    limitations=["SEC Company Facts unavailable"],
-                    error=str(facts),
-                )
+            return agent_output(
+                "financial_data",
+                ticker,
+                "unavailable",
+                uncertainty=1.0,
+                limitations=["SEC Company Facts unavailable"],
+                error=str(facts),
+            )
 
         submissions: dict[str, Any] = {"status": "unavailable", "filings": []}
         sub_note = None
-        if not used_stored_fallback:
-            try:
-                sub_res = self.sec.submissions(ticker, limit=5)
-                if isinstance(sub_res, dict):
-                    submissions = sub_res
-            except Exception as exc:
-                sub_note = f"SEC submissions call failed: {exc}"
+        try:
+            sub_res = self.sec.submissions(ticker, limit=5)
+            if isinstance(sub_res, dict):
+                submissions = sub_res
+        except Exception as exc:
+            sub_note = f"SEC submissions call failed: {exc}"
 
         concepts = facts.get("concepts", {})
         total_concepts = max(1, len(concepts))
@@ -423,18 +305,11 @@ class EvidenceSupervisor:
             + 0.08 * (1.0 if sub_ok else 0.0)
             + 0.05 * (1.0 if entity_ok else 0.0)
         )
-        if used_stored_fallback:
-            # Cap below live SEC EDGAR XBRL (0.98) while crediting verified stored financials.
-            base_quality = min(0.84, base_quality)
         evidence_quality = base_quality * (0.40 + 0.60 * freshness_info["score"])
         uncertainty = clamp(1.0 - evidence_quality * (0.5 + 0.5 * completeness), 0.05, 0.95)
 
         status = "incomplete" if (completeness < 0.45 or core_cov < 0.50) else "ok"
-        limitations = (
-            ["Non-SEC filer: fundamentals sourced from stored financial statements (Yahoo Finance / upload), not SEC EDGAR XBRL"]
-            if used_stored_fallback
-            else ["SEC values may include restatements; filed_date is availability evidence"]
-        )
+        limitations = ["SEC values may include restatements; filed_date is availability evidence"]
         if status == "incomplete":
             limitations.append(
                 f"Incomplete SEC fundamentals: {present_core}/{len(CORE_SEC_CONCEPTS)} core concepts "
@@ -487,44 +362,37 @@ class EvidenceSupervisor:
         component_freshness: list[dict[str, Any]] = []
         errors: list[str] = []
 
-        fred_series_ids = ["FEDFUNDS", "CPIAUCSL", "SP500"]
-        fred_futures: dict[str, Any] = {}
-        with ThreadPoolExecutor(max_workers=4) as pool:
-            for sid in fred_series_ids:
-                fred_futures[sid] = pool.submit(self.fred.observations, sid, 3)
-            price_future = pool.submit(self.market.daily_prices, ticker, 30)
-
-            for sid in fred_series_ids:
-                try:
-                    result = fred_futures[sid].result()
-                except Exception as exc:
-                    result = {"status": "failed", "reason": str(exc), "observations": []}
-                    errors.append(f"FRED {sid}: {exc}")
-                series[sid] = result
-                obs = [o for o in (result.get("observations") or []) if o.get("value") is not None]
-                if result.get("status") == "ok" and obs:
-                    comp_c = min(1.0, len(obs) / 3.0)
-                    method = str(result.get("method") or "")
-                    prov = obs[0].get("provenance") if isinstance(obs[0], dict) else None
-                    if isinstance(prov, dict):
-                        sources.append(prov)
-                    src_label = str((prov or {}).get("source", "")).lower()
-                    is_csv_fallback = "csv" in method.lower() or "fredgraph" in src_label
-                    base_q = 0.82 if is_csv_fallback else 0.95
-                    f_val = result.get("freshness") or obs[0].get("date")
-                    f_info = assess_freshness(f_val, category="macro", reference_time=ref)
-                    component_freshness.append(f_info)
-                    component_completeness[sid] = round(comp_c, 4)
-                    component_quality[sid] = round(base_q * (0.35 + 0.65 * f_info["score"]), 4)
-                else:
-                    component_completeness[sid] = 0.0
-                    component_quality[sid] = 0.0
-
+        for series_id in ["FEDFUNDS", "CPIAUCSL", "SP500"]:
             try:
-                prices = price_future.result()
+                result = self.fred.observations(series_id, limit=3)
             except Exception as exc:
-                prices = {"status": "failed", "ticker": ticker.upper(), "prices": [], "reason": str(exc)}
-                errors.append(f"Market prices: {exc}")
+                result = {"status": "failed", "reason": str(exc), "observations": []}
+                errors.append(f"FRED {series_id}: {exc}")
+            series[series_id] = result
+            obs = [o for o in (result.get("observations") or []) if o.get("value") is not None]
+            if result.get("status") == "ok" and obs:
+                comp_c = min(1.0, len(obs) / 3.0)
+                method = str(result.get("method") or "")
+                prov = obs[0].get("provenance") if isinstance(obs[0], dict) else None
+                if isinstance(prov, dict):
+                    sources.append(prov)
+                src_label = str((prov or {}).get("source", "")).lower()
+                is_csv_fallback = "csv" in method.lower() or "fredgraph" in src_label
+                base_q = 0.82 if is_csv_fallback else 0.95
+                f_val = result.get("freshness") or obs[0].get("date")
+                f_info = assess_freshness(f_val, category="macro", reference_time=ref)
+                component_freshness.append(f_info)
+                component_completeness[series_id] = round(comp_c, 4)
+                component_quality[series_id] = round(base_q * (0.35 + 0.65 * f_info["score"]), 4)
+            else:
+                component_completeness[series_id] = 0.0
+                component_quality[series_id] = 0.0
+
+        try:
+            prices = self.market.daily_prices(ticker, limit=30)
+        except Exception as exc:
+            prices = {"status": "failed", "ticker": ticker.upper(), "prices": [], "reason": str(exc)}
+            errors.append(f"Market prices: {exc}")
 
         price_rows = prices.get("prices") or []
         if prices.get("status") == "ok" and price_rows:
@@ -573,30 +441,10 @@ class EvidenceSupervisor:
         if errors:
             limitations.extend(errors)
 
-        # Compute directional macro & market momentum signal from observed series.
-        mkt_sig_parts: list[float] = []
-        fed_obs = [o for o in ((series.get("FEDFUNDS") or {}).get("observations") or []) if o.get("value") is not None]
-        if fed_obs:
-            fed_val = float(fed_obs[0]["value"])
-            # 4.25% is neutral-tight; lower rates are accommodative (+), >5% restrictive (-)
-            mkt_sig_parts.append(clamp((4.50 - fed_val) / 2.5, -0.45, 0.45))
-        cpi_obs = [o for o in ((series.get("CPIAUCSL") or {}).get("observations") or []) if o.get("value") is not None]
-        if len(cpi_obs) >= 13 and float(cpi_obs[12]["value"]) > 0:
-            cpi_yoy = (float(cpi_obs[0]["value"]) / float(cpi_obs[12]["value"]) - 1.0) * 100.0
-            mkt_sig_parts.append(clamp((2.80 - cpi_yoy) / 4.0, -0.40, 0.40))
-        if len(price_rows) >= 5 and price_rows[-1].get("close") and price_rows[0].get("close"):
-            oldest_close = float(price_rows[-1]["close"])
-            newest_close = float(price_rows[0]["close"])
-            if oldest_close > 0:
-                ret = (newest_close / oldest_close) - 1.0
-                mkt_sig_parts.append(clamp(ret * 3.0, -0.55, 0.55))
-        market_signal = (sum(mkt_sig_parts) / len(mkt_sig_parts)) if mkt_sig_parts else None
-
         return agent_output(
             "market_data",
             ticker,
             status,
-            signal=market_signal,
             evidence_quality=evidence_quality,
             completeness=completeness,
             uncertainty=uncertainty,
@@ -770,24 +618,10 @@ class EvidenceSupervisor:
         if freshness_info["stale"]:
             limitations.append(f"Stale document evidence ({freshness_info['age_days']} days old)")
 
-        # Compute grounded document tone signal ONLY when retrieved passages have real text.
-        rag_signal = None
-        text_snippets = [
-            str(c.get("snippet") or c.get("text") or "").strip()
-            for c in citations
-            if len(str(c.get("snippet") or c.get("text") or "").strip()) >= 40
-        ]
-        if text_snippets:
-            from backend.app.services.sentiment_service import _lexicon_one
-            tone_vals = [(_lexicon_one(t)["score_0_1"] - 0.5) * 2.0 for t in text_snippets]
-            raw_tone = sum(tone_vals) / len(tone_vals)
-            rag_signal = clamp(raw_tone * max(0.35, mean_sim) * verification_factor, -0.60, 0.60)
-
         return agent_output(
             "document_rag",
             ticker,
             status,
-            signal=rag_signal,
             evidence_quality=evidence_quality,
             completeness=completeness,
             uncertainty=uncertainty,
@@ -1178,11 +1012,9 @@ class EvidenceSupervisor:
         freshness_info = (financial.get("results") or {}).get("freshness_details") or assess_freshness(
             financial.get("data_freshness"), category="financial_filing", reference_time=ref
         )
-        # Upstream financial_data already incorporates filing freshness; avoid squaring freshness here.
-        ratio_comp_factor = 0.72 + 0.28 * completeness
         evidence_quality = min(
             upstream_q,
-            upstream_q * ratio_comp_factor,
+            upstream_q * (0.60 + 0.40 * completeness) * (0.50 + 0.50 * freshness_info["score"]),
         )
         uncertainty = clamp(1.0 - evidence_quality * (0.5 + 0.5 * completeness), 0.10, 0.95)
         status = "incomplete" if (completeness < 0.50 or financial.get("status") == "incomplete") else "ok"
@@ -1209,7 +1041,7 @@ class EvidenceSupervisor:
                 "source_group": "sec_fundamentals",
                 "quality_breakdown": {
                     "upstream_financial_quality": round(upstream_q, 4),
-                    "ratio_completeness_factor": round(ratio_comp_factor, 4),
+                    "ratio_completeness_factor": round(0.60 + 0.40 * completeness, 4),
                     "freshness_score": freshness_info["score"],
                 },
             },
@@ -1222,18 +1054,12 @@ class EvidenceSupervisor:
         health: dict | None = None,
         forecast: dict | None = None,
         market: dict | None = None,
-        news: dict | None = None,
-        rag: dict | None = None,
         reference_time: datetime | None = None,
     ) -> dict:
         ref = reference_time or self.reference_time
         health_usable = health is not None and health.get("status") in {"ok", "incomplete"} and health.get("signal") is not None
         fc_usable = forecast is not None and forecast.get("status") in {"ok", "incomplete"} and forecast.get("signal") is not None
         market_usable = market is not None and market.get("status") in {"ok", "incomplete"}
-        news_usable = news is not None and news.get("status") in {"ok", "incomplete"}
-        rag_usable = rag is not None and rag.get("status") in {"ok", "incomplete"}
-        rag_citations = ((rag or {}).get("results") or {}).get("citations") or []
-        news_articles = ((news or {}).get("results") or {}).get("articles") or []
 
         upstream_sources: list[str] = []
         base_parts: list[tuple[float, float, float]] = []  # (signal, quality, weight)
@@ -1320,8 +1146,8 @@ class EvidenceSupervisor:
             + (0.20 if market_usable else 0.0)
         )
         freshness_info = combine_freshness(freshness_parts, category="default")
-        # Scenarios are assumption-based, so discount upstream quality by 0.75 (upstream already reflects freshness).
-        evidence_quality = upstream_quality * 0.75 * (0.60 + 0.40 * completeness)
+        # Scenarios are assumption-based, so discount upstream quality by 0.70.
+        evidence_quality = upstream_quality * 0.70 * (0.60 + 0.40 * completeness) * (0.50 + 0.50 * freshness_info["score"])
         uncertainty = clamp(0.42 + 0.35 * (1.0 - completeness) + 0.15 * (1.0 - freshness_info["score"]), 0.35, 0.92)
         status = "incomplete" if completeness < 0.50 else "ok"
 
@@ -1344,18 +1170,11 @@ class EvidenceSupervisor:
             results={
                 "scenarios": scenarios,
                 "upstream_directional_sources": upstream_sources,
-                "context_inputs_used": {
-                    "financial_health": health_usable,
-                    "ml_forecasting": fc_usable,
-                    "market_data": market_usable,
-                    "news_event_articles": len(news_articles) if news_usable else 0,
-                    "rag_citations": len(rag_citations) if rag_usable else 0,
-                },
                 "independence_factor": 0.60,
                 "freshness_details": freshness_info,
                 "quality_breakdown": {
                     "upstream_weighted_quality": round(upstream_quality, 4),
-                    "assumption_discount": 0.75,
+                    "assumption_discount": 0.70,
                     "completeness": round(completeness, 4),
                 },
             },
@@ -1475,44 +1294,6 @@ class EvidenceSupervisor:
             category="default",
         )
 
-        by_agent = {str(o.get("agent") or ""): o for o in outputs}
-        health_res = (by_agent.get("financial_health") or {}).get("results") or {}
-        ratios = health_res.get("ratios") or {}
-        market_res = (by_agent.get("market_data") or {}).get("results") or {}
-        series = market_res.get("series") or {}
-        fed_obs = (series.get("FEDFUNDS") or {}).get("observations") or []
-        fed_rate = fed_obs[0].get("value") if fed_obs and isinstance(fed_obs[0], dict) else None
-        cpi_obs = (series.get("CPIAUCSL") or {}).get("observations") or []
-        cpi_yoy = None
-        if len(cpi_obs) > 12 and cpi_obs[0].get("value") and cpi_obs[12].get("value"):
-            cpi_yoy = ((float(cpi_obs[0]["value"]) / float(cpi_obs[12]["value"])) - 1.0) * 100.0
-        ml_res = (by_agent.get("ml_forecasting") or {}).get("results") or {}
-        profit_up = ml_res.get("profit_up") or {}
-        ml_prob = profit_up.get("probability") if profit_up.get("status") == "ok" else None
-        profit_growth = ml_res.get("profit_growth") or {}
-        ml_growth_pct = (
-            float(profit_growth["prediction"]) * 100.0
-            if profit_growth.get("status") == "ok" and profit_growth.get("prediction") is not None
-            else None
-        )
-        news_out = by_agent.get("news_event") or {}
-        news_articles = (news_out.get("results") or {}).get("articles") or []
-        news_risk = min(85.0, 25.0 + len(news_articles) * 4.0) if news_out.get("status") in {"ok", "incomplete"} else None
-        rag_citations = ((by_agent.get("document_rag") or {}).get("results") or {}).get("citations") or []
-
-        net_margin_pct = ratios["net_margin"] * 100.0 if ratios.get("net_margin") is not None else None
-        ocf_conv_pct = ratios["ocf_to_net_income"] * 100.0 if ratios.get("ocf_to_net_income") is not None else None
-        scored_risks = build_scored_risks(
-            net_margin_pct=net_margin_pct,
-            debt_to_equity=ratios.get("debt_to_equity"),
-            fcf_conversion_pct=ocf_conv_pct,
-            current_ratio=ratios.get("current_ratio"),
-            fed_funds_rate_pct=float(fed_rate) if fed_rate is not None else None,
-            base_cagr_pct=ml_growth_pct,
-            ml_profit_up_prob=float(ml_prob) if ml_prob is not None else None,
-            news_risk_score=news_risk,
-        )
-
         if abstention["abstain"]:
             return agent_output(
                 "recommendation_consensus",
@@ -1525,12 +1306,9 @@ class EvidenceSupervisor:
                 freshness=usable_freshness.get("timestamp"),
                 results={
                     "stance": "INSUFFICIENT_EVIDENCE",
-                    "performance_posture": "INSUFFICIENT_EVIDENCE",
                     "abstained": True,
                     "abstention_gates": abstention["gates_triggered"],
                     "abstention_reasons": abstention["reasons"],
-                    "scored_risks": scored_risks,
-                    "performance_recommendations": [],
                     "raw_weighted_signal": agg["weighted_signal"],
                     "equal_weight_comparison": equal_weight_comparison,
                     "disagreement_metrics": disagreement,
@@ -1541,26 +1319,12 @@ class EvidenceSupervisor:
                 },
                 limitations=[
                     "Abstaining with INSUFFICIENT_EVIDENCE: " + "; ".join(abstention["reasons"]),
-                    "Corporate performance and risk advisory only; no equity buy/sell/hold calls issued",
+                    "Evidence-weighted signal only; not investment advice",
                 ],
             )
 
         signal = float(agg["weighted_signal"])
-        stance, posture_rationale = map_signal_to_posture(signal)
-        performance_recommendations = build_performance_recommendations(
-            ticker=ticker,
-            abstained=False,
-            net_margin_pct=net_margin_pct,
-            roe_pct=(ratios["roa"] * 100.0 * 1.8) if ratios.get("roa") is not None else None,
-            debt_to_equity=ratios.get("debt_to_equity"),
-            fcf_conversion_pct=ocf_conv_pct,
-            current_ratio=ratios.get("current_ratio"),
-            fed_funds_rate_pct=float(fed_rate) if fed_rate is not None else None,
-            headline_cpi_pct=cpi_yoy,
-            base_cagr_pct=ml_growth_pct,
-            ml_profit_up_prob=float(ml_prob) if ml_prob is not None else None,
-            rag_citations=rag_citations,
-        )
+        stance = "BUY" if signal > 0.35 else "SELL" if signal < -0.35 else "HOLD"
         uncertainty = clamp(
             0.20 + 0.45 * agg["weighted_uncertainty"] + 0.35 * disagreement["disagreement_score"],
             0.10,
@@ -1577,14 +1341,9 @@ class EvidenceSupervisor:
             freshness=usable_freshness.get("timestamp"),
             results={
                 "stance": stance,
-                "performance_posture": stance,
-                "posture_rationale": posture_rationale,
                 "abstained": False,
                 "abstention_gates": [],
                 "abstention_reasons": [],
-                "scored_risks": scored_risks,
-                "performance_recommendations": performance_recommendations,
-                "rag_citations_used": len(rag_citations),
                 "equal_weight_comparison": equal_weight_comparison,
                 "disagreement_metrics": disagreement,
                 "disagreement_range": disagreement["raw_range"],
@@ -1593,8 +1352,8 @@ class EvidenceSupervisor:
                 "freshness_details": usable_freshness,
             },
             limitations=[
-                "Corporate financial performance improvement & risk mitigation advisory only; no buy/sell/hold stock advice",
-                "No licensed market price/backtest evidence included",
+                "Evidence-weighted signal only; not investment advice",
+                "No licensed price/backtest evidence included",
             ],
         )
 
@@ -1604,7 +1363,6 @@ class EvidenceSupervisor:
         query: str | None = None,
         features: dict | None = None,
         reference_time: datetime | None = None,
-        rag_status: dict | None = None,
     ) -> dict:
         ref = reference_time or self.reference_time
         started = time.perf_counter()
@@ -1662,8 +1420,6 @@ class EvidenceSupervisor:
                 outputs.get("financial_health"),
                 outputs.get("ml_forecasting"),
                 outputs.get("market_data"),
-                outputs.get("news_event"),
-                outputs.get("document_rag"),
                 reference_time=ref,
             ),
         )
@@ -1707,155 +1463,6 @@ class EvidenceSupervisor:
         all_failed = all(o["status"] in {"failed", "unavailable"} for o in ordered[:-1])
         run_status = "failed" if all_failed else ("partial" if non_ok else "completed")
 
-        # Build explicit RAG + Inter-Agent Context Handoff lineage for auditability & UI visualization.
-        rag_out = outputs.get("document_rag") or {}
-        rag_citations = ((rag_out.get("results") or {}).get("citations") or [])
-        fin_out = outputs.get("financial_data") or {}
-        health_out = outputs.get("financial_health") or {}
-        mkt_out = outputs.get("market_data") or {}
-        news_out = outputs.get("news_event") or {}
-        ml_out = outputs.get("ml_forecasting") or {}
-        scen_out = outputs.get("scenario_risk") or {}
-        exp_out = outputs.get("explainability") or {}
-        rec_res = recommendation.get("results") or {}
-
-        rag_pipeline = {
-            "status": (rag_status or {}).get("status") or ("READY" if rag_citations else rag_out.get("status", "EMPTY").upper()),
-            "embedding_model": (rag_status or {}).get("embedding_model", "BAAI/bge-small-en-v1.5"),
-            "persistence_type": (rag_status or {}).get("persistence_type", "Hybrid SQLite (BM25 + BGE-small) + ChromaDB"),
-            "total_documents_count": (rag_status or {}).get("total_documents_count", len({c.get("document_id") for c in rag_citations if c.get("document_id")})),
-            "indexed_documents_count": (rag_status or {}).get("indexed_documents_count", len({c.get("document_id") for c in rag_citations if c.get("document_id")})),
-            "total_chunks_stored": (rag_status or {}).get("total_chunks_stored", len(rag_citations)),
-            "chroma_db": (rag_status or {}).get("chroma_db", {}),
-            "query": query or f"{ticker} risks revenue outlook",
-            "retrieved_citations_count": len(rag_citations),
-            "citations": rag_citations,
-        }
-
-        context_handoffs = [
-            make_handoff(
-                step=1,
-                phase="RAG -> Retrieval",
-                from_agent="RAG QA Tool (ChromaDB + Hybrid Index)",
-                to_agent="document_rag -> scenario_risk & performance_advisory",
-                context_artifact="rag_citations",
-                summary=f"Retrieved {len(rag_citations)} verified passage(s) for {ticker.upper()} (quality {rag_out.get('evidence_quality', 0):.2f}).",
-                fields_passed=["document_id", "title", "similarity", "verification_status", "snippet"],
-                payload_preview={
-                    "citations_count": len(rag_citations),
-                    "top_titles": [c.get("title") for c in rag_citations[:3] if c.get("title")],
-                },
-                rag_citations_count=len(rag_citations),
-                status="DELIVERED" if rag_citations else str(rag_out.get("status", "empty")).upper(),
-            ),
-            make_handoff(
-                step=2,
-                phase="Stage 1 -> Stage 2",
-                from_agent="financial_data (SEC EDGAR)",
-                to_agent="financial_health (Status & Risk Identification)",
-                context_artifact="sec_company_facts",
-                summary=f"Passed SEC concepts & filing dates ({fin_out.get('status')}, completeness {fin_out.get('data_completeness', 0):.2f}) to compute financial ratios.",
-                fields_passed=["Revenue", "NetIncome", "Assets", "Liabilities", "Equity", "OperatingCashFlow"],
-                payload_preview={
-                    "entity_name": (fin_out.get("results") or {}).get("entity_name"),
-                    "ratios_computed": list(((health_out.get("results") or {}).get("ratios") or {}).keys()),
-                },
-                status="DELIVERED" if fin_out.get("status") in {"ok", "incomplete"} else str(fin_out.get("status", "unavailable")).upper(),
-            ),
-            make_handoff(
-                step=3,
-                phase="Stage 1 -> Stage 2",
-                from_agent="financial_data + market_data (FRED/Stooq)",
-                to_agent="ml_forecasting",
-                context_artifact="live_47_feature_row",
-                summary=f"Passed SEC fundamentals + macro series (FEDFUNDS, CPIAUCSL, SP500) to ML forecast agent ({ml_out.get('status')}).",
-                fields_passed=["Revenue", "NetIncome", "FEDFUNDS", "Inflation", "SP500", "ratios"],
-                payload_preview={
-                    "feature_completeness": ((ml_out.get("results") or {}).get("feature_meta") or {}).get("completeness"),
-                    "profit_up_status": ((ml_out.get("results") or {}).get("profit_up") or {}).get("status"),
-                },
-                status="DELIVERED" if ml_out.get("status") in {"ok", "incomplete"} else str(ml_out.get("status", "unavailable")).upper(),
-            ),
-            make_handoff(
-                step=4,
-                phase="Stage 2 -> Risk Scoring",
-                from_agent="financial_health + ml_forecasting + market_data + news_event + document_rag",
-                to_agent="scenario_risk (Risk Scoring)",
-                context_artifact="multi_vector_risk_context",
-                summary=f"Passed health ratios, ML profit signal, FRED rates, {len((news_out.get('results') or {}).get('articles') or [])} news items & {len(rag_citations)} RAG chunks.",
-                fields_passed=["financial_health.signal", "ml_forecasting.signal", "FEDFUNDS", "debt_to_equity", "rag_citations"],
-                payload_preview={
-                    "scenario_signal": scen_out.get("signal"),
-                    "upstream_sources": (scen_out.get("results") or {}).get("upstream_directional_sources"),
-                },
-                rag_citations_count=len(rag_citations),
-                status="DELIVERED" if scen_out.get("status") in {"ok", "incomplete"} else str(scen_out.get("status", "unavailable")).upper(),
-            ),
-            make_handoff(
-                step=5,
-                phase="Stage 2 -> Attribution",
-                from_agent="ml_forecasting",
-                to_agent="explainability",
-                context_artifact="shap_feature_alignment",
-                summary=f"Passed ML prediction context to global SHAP explainability ({exp_out.get('status')}).",
-                fields_passed=["ml_forecast_aligned", "global_shap_top_features"],
-                payload_preview={
-                    "ml_aligned": (exp_out.get("results") or {}).get("ml_forecast_aligned"),
-                    "top_feature": (((exp_out.get("results") or {}).get("global_shap_top_features") or [{}])[0]).get("feature"),
-                },
-                status="DELIVERED" if exp_out.get("status") in {"ok", "incomplete"} else str(exp_out.get("status", "unavailable")).upper(),
-            ),
-            make_handoff(
-                step=6,
-                phase="Stage 3 -> Advisory & Mitigation",
-                from_agent="All Specialist Agents + RAG QA Tool",
-                to_agent="recommendation_consensus (Performance & Mitigation)",
-                context_artifact="evidence_weighted_advisory_bundle",
-                summary=f"Aggregated {len(rec_res.get('usable_agents') or [])} usable agent(s) across {len(rec_res.get('independent_source_groups') or [])} independent groups -> Posture: {rec_res.get('performance_posture')}.",
-                fields_passed=["evidence_weights", "disagreement_metrics", "scored_risks", "performance_recommendations", "rag_citations"],
-                payload_preview={
-                    "performance_posture": rec_res.get("performance_posture"),
-                    "abstained": rec_res.get("abstained"),
-                    "recommendations_count": len(rec_res.get("performance_recommendations") or []),
-                    "scored_risks_count": len(rec_res.get("scored_risks") or []),
-                },
-                rag_citations_count=len(rag_citations),
-                status="ABSTAINED" if rec_res.get("abstained") else "DELIVERED",
-            ),
-            make_handoff(
-                step=7,
-                phase="Stage 3 -> Reporting",
-                from_agent="recommendation_consensus + explainability",
-                to_agent="Reporting Agent (JSON & PDF)",
-                context_artifact="risk_and_performance_report",
-                summary=f"Prepared Corporate Financial Risk & Performance Improvement Report for {ticker.upper()} (JSON & PDF export ready).",
-                fields_passed=["scored_risks", "performance_recommendations", "telemetry", "context_handoffs"],
-                payload_preview={
-                    "json_url": f"/api/reports/multi-agent/{run_id}/json",
-                    "pdf_url": f"/api/reports/multi-agent/{run_id}/pdf",
-                },
-                rag_citations_count=len(rag_citations),
-                status="READY",
-            ),
-        ]
-
-        inter_agent_messages = [
-            {
-                "timestamp": h["timestamp"],
-                "sender": h["from_agent"],
-                "recipient": h["to_agent"],
-                "context_artifact": h["context_artifact"],
-                "message": h["summary"],
-            }
-            for h in context_handoffs
-        ]
-        report_artifacts = {
-            "json_url": f"/api/reports/multi-agent/{run_id}/json",
-            "pdf_url": f"/api/reports/multi-agent/{run_id}/pdf",
-            "formats": ["JSON", "PDF"],
-            "status": "READY",
-        }
-
         payload = {
             "run_id": run_id,
             "ticker": ticker.upper(),
@@ -1864,16 +1471,9 @@ class EvidenceSupervisor:
             "execution_ms": total_ms,
             "agents": ordered,
             "recommendation": recommendation,
-            "rag_pipeline": rag_pipeline,
-            "context_handoffs": context_handoffs,
-            "inter_agent_messages": inter_agent_messages,
-            "scored_risks": rec_res.get("scored_risks") or [],
-            "performance_recommendations": rec_res.get("performance_recommendations") or [],
-            "report_artifacts": report_artifacts,
             "validation_errors": {k: v for k, v in validation.items() if v},
             "telemetry": telemetry,
         }
-        payload["report_preview"] = build_json_report(payload)
         return payload
 
 

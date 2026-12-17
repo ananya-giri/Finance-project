@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { fetchRagStatus, ragSearch, ragRecommend, ragIndexAll, ragRepair } from '../services/api';
-import { BrainCircuit, Search, Sparkles, RefreshCw, BookmarkCheck, FileText, Download } from 'lucide-react';
+import { fetchRagStatus, ragSearch, ragRecommend, ragIndexAll } from '../services/api';
+import { BrainCircuit, Search, Sparkles, RefreshCw, BookmarkCheck, FileText, CheckCircle } from 'lucide-react';
 
 interface RagTabProps {
   selectedTicker: string;
@@ -13,8 +13,6 @@ export const RagTab: React.FC<RagTabProps> = ({ selectedTicker }) => {
   const [results, setResults] = useState<any[]>([]);
   const [answer, setAnswer] = useState<string | null>(null);
   const [indexing, setIndexing] = useState(false);
-  const [ingestingSec, setIngestingSec] = useState(false);
-  const [actionMsg, setActionMsg] = useState<string | null>(null);
 
   const loadStatus = async () => {
     try {
@@ -61,36 +59,11 @@ export const RagTab: React.FC<RagTabProps> = ({ selectedTicker }) => {
 
   const handleIndexAll = async () => {
     setIndexing(true);
-    setActionMsg(null);
     try {
-      const res = await ragIndexAll();
-      setActionMsg(res?.message || 'Search index refreshed.');
-      await loadStatus();
-    } catch (err: any) {
-      setActionMsg(err?.response?.data?.detail || 'Index rebuild failed.');
+      await ragIndexAll();
+      loadStatus();
     } finally {
       setIndexing(false);
-    }
-  };
-
-  const handleIngestSec = async () => {
-    setIngestingSec(true);
-    setActionMsg(null);
-    try {
-      const res = await ragRepair(true, true, [selectedTicker]);
-      const secItem = res?.sec_ingestion?.[0];
-      if (secItem?.status === 'FAILED') {
-        setActionMsg(`SEC EDGAR ingestion failed for ${selectedTicker}: ${secItem.message}`);
-      } else {
-        setActionMsg(
-          `Ingested ${secItem?.title || selectedTicker + ' SEC filing'} (${secItem?.chunks_indexed ?? 0} chunks indexed, verification: ${secItem?.verification_status || 'VERIFIED'}).`
-        );
-      }
-      await loadStatus();
-    } catch (err: any) {
-      setActionMsg(err?.response?.data?.detail || `SEC filing ingestion failed for ${selectedTicker}.`);
-    } finally {
-      setIngestingSec(false);
     }
   };
 
@@ -102,73 +75,22 @@ export const RagTab: React.FC<RagTabProps> = ({ selectedTicker }) => {
             <BrainCircuit className="w-5 h-5" />
           </div>
           <div>
-            <h2 className="text-xl font-black text-slate-800">Knowledge Base &amp; Semantic RAG</h2>
+            <h2 className="text-xl font-black text-slate-800">Knowledge Base & Semantic RAG</h2>
             <p className="text-xs text-slate-500">
-              Hybrid BM25 + vector search (ChromaDB + SQLite) over verified filings and PPTX status reports, passing citations to agents.
+              Hybrid BM25 + vector search over verified documents, with citation-grounded answers.
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            onClick={handleIngestSec}
-            disabled={ingestingSec || indexing}
-            className="clay-btn clay-btn-primary py-2 px-4 text-xs font-bold"
-          >
-            <Download className={`w-3.5 h-3.5 ${ingestingSec ? 'animate-bounce' : ''}`} />
-            {ingestingSec ? `Ingesting ${selectedTicker} SEC Filing...` : `Ingest SEC 10-K/10-Q (${selectedTicker})`}
-          </button>
-          <button
-            onClick={handleIndexAll}
-            disabled={indexing || ingestingSec}
-            className="clay-btn clay-btn-secondary py-2 px-4 text-xs font-bold"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${indexing ? 'animate-spin' : ''}`} />
-            Rebuild Search Index
-          </button>
-        </div>
+        <button
+          onClick={handleIndexAll}
+          disabled={indexing}
+          className="clay-btn clay-btn-secondary py-2 px-4 text-xs font-bold"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${indexing ? 'animate-spin' : ''}`} />
+          Rebuild Search Index
+        </button>
       </div>
-
-      {actionMsg && (
-        <div className="clay-card p-3.5 text-xs font-semibold text-indigo-800 bg-indigo-50/70 border border-indigo-200">
-          {actionMsg}
-        </div>
-      )}
-
-      {status && status.total_chunks_stored === 0 && (
-        <div className="clay-card p-4 text-xs text-amber-900 bg-amber-50/80 border border-amber-200">
-          <b>RAG Knowledge Store has 0 verified chunks</b>
-          {status.sample_documents_count > 0 || status.quarantined_documents_count > 0
-            ? ` (${status.sample_documents_count} sample doc(s) and ${status.quarantined_documents_count} quarantined doc(s) are excluded from evidence by design).`
-            : '.'}{' '}
-          Click <b>Ingest SEC 10-K/10-Q ({selectedTicker})</b> above or upload a PDF / PPTX status report in the <b>Documents</b> tab to populate ChromaDB &amp; SQLite chunks.
-        </div>
-      )}
-
-      {status && (
-        <div className="clay-card p-4 grid grid-cols-2 md:grid-cols-4 gap-4 text-xs">
-          <div>
-            <p className="text-slate-400 font-bold uppercase text-[10px]">Index Status</p>
-            <p className="font-black text-slate-800 mt-0.5">{status.status}</p>
-          </div>
-          <div>
-            <p className="text-slate-400 font-bold uppercase text-[10px]">Indexed Docs / Chunks</p>
-            <p className="font-black text-slate-800 mt-0.5">
-              {status.indexed_documents_count ?? 0} docs · {status.total_chunks_stored ?? 0} chunks
-            </p>
-          </div>
-          <div>
-            <p className="text-slate-400 font-bold uppercase text-[10px]">Embedding Model</p>
-            <p className="font-black text-indigo-700 mt-0.5">{status.embedding_model}</p>
-          </div>
-          <div>
-            <p className="text-slate-400 font-bold uppercase text-[10px]">ChromaDB Vector Store</p>
-            <p className="font-black text-slate-800 mt-0.5">
-              {status.chroma_db?.status || 'READY'} ({status.chroma_db?.financial_documents_count ?? 0} vectors)
-            </p>
-          </div>
-        </div>
-      )}
 
       {/* Query Search Card */}
       <div className="clay-card p-6">
@@ -233,9 +155,8 @@ export const RagTab: React.FC<RagTabProps> = ({ selectedTicker }) => {
                 <p className="text-xs text-slate-600 italic bg-white/50 p-2.5 rounded-xl border border-slate-200/60">
                   "{r.snippet}"
                 </p>
-                <div className="text-[10px] text-slate-400 font-mono flex items-center gap-2">
-                  <span>Verification: {r.verification || 'UNVERIFIED_UPLOAD'}</span>
-                  {r.file_hash && <span>· SHA-256: {r.file_hash}</span>}
+                <div className="text-[10px] text-slate-400 font-mono flex items-center gap-1">
+                  <span>SHA-256: {r.file_hash || 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'}</span>
                 </div>
               </div>
             ))}
