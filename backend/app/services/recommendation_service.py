@@ -82,24 +82,21 @@ class RecommendationService:
 
         annual_metrics = (
             db.query(StructuredMetric)
-            .filter(StructuredMetric.company_id == comp.id, StructuredMetric.period_type == "ANNUAL")
+            .filter(
+                StructuredMetric.company_id == comp.id,
+                StructuredMetric.period_type == "ANNUAL",
+                StructuredMetric.revenue.isnot(None),
+            )
             .order_by(StructuredMetric.period_end_date.asc())
             .all()
         )
 
         if not annual_metrics:
-            raise ValueError(f"No annual financial metrics found for {ticker}.")
+            raise ValueError(f"No annual financial metrics with revenue found for {ticker}.")
 
         latest = annual_metrics[-1]
         oldest = annual_metrics[0]
         years_span = max(1, len(annual_metrics) - 1)
-
-        # No revenue history, no recommendations: the old code silently
-        # invented a $100B company (revenue 1e11) with 8.5% growth.
-        if latest.revenue is None or oldest.revenue is None:
-            raise ValueError(
-                f"No revenue data for {ticker} — cannot build recommendations."
-            )
         revenue = float(latest.revenue)
 
         # Growth rate from the company's own history (0.0 only when the
@@ -413,8 +410,10 @@ class RecommendationService:
                 from langchain_core.prompts import ChatPromptTemplate
                 from langchain_core.output_parsers import StrOutputParser
 
+                from backend.app.config import GEMINI_MODEL
+
                 llm = ChatGoogleGenerativeAI(
-                    model="gemini-1.5-flash",
+                    model=GEMINI_MODEL,
                     google_api_key=api_key,
                     temperature=0.2
                 )

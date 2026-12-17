@@ -1,4 +1,5 @@
 import os
+import re
 import json
 import uuid
 import logging
@@ -62,6 +63,18 @@ class DocumentIngestionService:
             )
 
         ticker = ticker.upper().strip()
+        if not ticker or not re.fullmatch(r"[A-Z0-9._-]{1,20}", ticker):
+            raise ValueError(f"Invalid ticker symbol: '{ticker}'. Must be 1-20 alphanumeric/dot/hyphen characters.")
+
+        ALLOWED_EXTENSIONS = {".pdf", ".csv", ".xlsx", ".xls", ".txt", ".json", ".log"}
+        ext = Path(original_filename or "").suffix.lower()
+        if ext not in ALLOWED_EXTENSIONS:
+            raise ValueError(
+                f"Unsupported file extension '{ext or '(none)'}'. Allowed: {sorted(ALLOWED_EXTENSIONS)}"
+            )
+        if not file_bytes:
+            raise ValueError("Uploaded file is empty.")
+
         company = db.query(Company).filter(Company.ticker == ticker).first()
         if not company:
             company = Company(
@@ -74,10 +87,12 @@ class DocumentIngestionService:
             db.add(company)
             db.flush()
 
-        # Save file to disk
-        ext = Path(original_filename).suffix.lower()
+        # Save file to disk safely inside UPLOAD_DIR
         unique_filename = f"{ticker}_{doc_type_clean}_{uuid.uuid4().hex[:8]}{ext}"
-        saved_file_path = UPLOAD_DIR / unique_filename
+        saved_file_path = (UPLOAD_DIR / unique_filename).resolve()
+        upload_root = UPLOAD_DIR.resolve()
+        if upload_root not in saved_file_path.parents:
+            raise ValueError("Invalid upload destination path.")
 
         with open(saved_file_path, "wb") as f:
             f.write(file_bytes)

@@ -422,8 +422,10 @@ class ScenarioAnalysisEngine:
                 from langchain_core.prompts import ChatPromptTemplate
                 from langchain_core.output_parsers import StrOutputParser
 
+                from backend.app.config import GEMINI_MODEL
+
                 llm = ChatGoogleGenerativeAI(
-                    model="gemini-1.5-flash",
+                    model=GEMINI_MODEL,
                     google_api_key=api_key,
                     temperature=0.2
                 )

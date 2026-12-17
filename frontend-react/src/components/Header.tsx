@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import type { TabId } from '../types';
 import { Search, Sparkles } from 'lucide-react';
 
@@ -17,6 +17,7 @@ export const Header: React.FC<HeaderProps> = ({
   availableTickers,
   onQuickIngest,
 }) => {
+  const [searchTerm, setSearchTerm] = useState('');
   const titles: Record<TabId, { title: string; subtitle: string }> = {
     dashboard: { title: 'Executive Dashboard', subtitle: 'Real-time financial indicators and agent orchestration summary' },
     ingest: { title: 'Historical Ingestion', subtitle: 'Ingest 5-year OHLCV and volume market data via Yahoo Finance' },
@@ -62,15 +63,30 @@ export const Header: React.FC<HeaderProps> = ({
           </select>
         </div>
 
-        {/* Global Search */}
-        <div className="relative">
+        {/* Global Ticker Quick-Jump */}
+        <form
+          className="relative"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const q = searchTerm.trim().toUpperCase();
+            if (!q) return;
+            const match = availableTickers.find((t) => t.toUpperCase() === q)
+              || availableTickers.find((t) => t.toUpperCase().includes(q));
+            if (match) {
+              onTickerChange(match);
+              setSearchTerm('');
+            }
+          }}
+        >
           <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
-            placeholder="Search company or metric..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Jump to ticker (e.g. AAPL)..."
             className="clay-input pl-9 pr-4 py-1.5 text-xs w-48 focus:w-60 transition-all"
           />
-        </div>
+        </form>
 
         {/* Quick Ingest Button */}
         <button

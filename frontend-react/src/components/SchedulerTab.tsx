@@ -38,8 +38,8 @@ export const SchedulerTab: React.FC<SchedulerTabProps> = ({ selectedTicker }) =>
       await triggerSchedulerCheck();
       setMsg('Manual freshness check triggered! Freshness verified.');
       loadData();
-    } catch {
-      setMsg('Triggered background monitoring job.');
+    } catch (err: any) {
+      setMsg(err?.response?.data?.detail || err?.message || 'Manual freshness check failed.');
     } finally {
       setLoading(false);
     }

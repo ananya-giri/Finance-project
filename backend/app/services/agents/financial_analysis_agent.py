@@ -153,16 +153,18 @@ class FinancialAnalysisAgent(BaseAgent):
         # Key Insights & Takeaways
         insights = []
         if rev_cagr is not None:
+            latest_rev_disp = f"${revenue_series[-1]:,.0f}" if revenue_series else "N/A"
+            earliest_rev_disp = f"${revenue_series[0]:,.0f}" if revenue_series else "N/A"
             insights.append(
                 f"Historical Revenue expanded at a {rev_cagr:.1f}% CAGR over {len(revenue_series)} periods "
-                f"(Latest Revenue: ${latest.revenue:,.0f} from ${earliest.revenue:,.0f})."
+                f"(Latest Revenue: {latest_rev_disp} from {earliest_rev_disp})."
             )
         if latest.operating_margin is not None:
             trend_str = "expanded" if margin_change_bps >= 0 else "compressed"
             insights.append(
                 f"Operating Margin currently stands at {latest_op_margin:.1f}%, having {trend_str} by {abs(margin_change_bps):.0f} bps over the analyzed horizon."
             )
-        if fcf_conversion is not None:
+        if fcf_conversion is not None and latest.free_cash_flow is not None:
             insights.append(
                 f"Cash Flow conversion is strong at {fcf_conversion:.1f}% of net profit converted to free cash flow (FCF: ${latest.free_cash_flow:,.0f})."
             )

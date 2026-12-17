@@ -34,15 +34,33 @@ def _get_client():
     return _chroma_client
 
 
+def _get_embedding_function():
+    from chromadb.utils import embedding_functions
+
+    try:
+        return embedding_functions.SentenceTransformerEmbeddingFunction(
+            model_name="sentence-transformers/all-MiniLM-L6-v2",
+            local_files_only=True,
+        )
+    except Exception:
+        try:
+            return embedding_functions.SentenceTransformerEmbeddingFunction(
+                model_name="sentence-transformers/all-MiniLM-L6-v2"
+            )
+        except Exception as e:
+            logger.warning(
+                "SentenceTransformerEmbeddingFunction unavailable (%s); falling back to DefaultEmbeddingFunction.",
+                e,
+            )
+            return embedding_functions.DefaultEmbeddingFunction()
+
+
 def _get_financial_docs_collection():
     global _financial_docs_collection
     if _financial_docs_collection is None:
         client = _get_client()
         try:
-            from chromadb.utils import embedding_functions
-            ef = embedding_functions.SentenceTransformerEmbeddingFunction(
-                model_name="sentence-transformers/all-MiniLM-L6-v2"
-            )
+            ef = _get_embedding_function()
             _financial_docs_collection = client.get_or_create_collection(
                 name="financial_documents",
                 embedding_function=ef,
@@ -60,10 +78,7 @@ def _get_market_intel_collection():
     if _market_intel_collection is None:
         client = _get_client()
         try:
-            from chromadb.utils import embedding_functions
-            ef = embedding_functions.SentenceTransformerEmbeddingFunction(
-                model_name="sentence-transformers/all-MiniLM-L6-v2"
-            )
+            ef = _get_embedding_function()
             _market_intel_collection = client.get_or_create_collection(
                 name="market_intelligence",
                 embedding_function=ef,

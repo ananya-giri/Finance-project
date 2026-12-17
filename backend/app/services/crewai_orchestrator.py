@@ -27,7 +27,7 @@ def crewai_status() -> Dict[str, Any]:
     """Report CrewAI readiness without constructing an LLM or making calls."""
     missing = [
         package
-        for package in ("crewai", "crewai_tools", "langchain_google_genai", "chromadb")
+        for package in ("crewai", "langchain_google_genai", "chromadb")
         if importlib.util.find_spec(package) is None
     ]
     api_key_configured = bool(GOOGLE_API_KEY)

@@ -164,7 +164,10 @@ async def upload_document(
     Annual Reports, Quarterly Reports, Investor Presentations, and Earnings Call Transcripts.
     """
     try:
+        MAX_UPLOAD_BYTES = 25 * 1024 * 1024
         file_bytes = await file.read()
+        if len(file_bytes) > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="Uploaded file exceeds 25 MB limit.")
         p_date = date.fromisoformat(period_date) if period_date else None
 
         result = DocumentIngestionService.ingest_document(
