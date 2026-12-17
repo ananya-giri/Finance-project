@@ -179,23 +179,23 @@ class FinancialCrewOrchestrator:
         )
 
         # ------------------------------------------------------------------
-        # Agent 4: Strategic Investment Advisor
+        # Agent 4: Corporate Financial Performance & Risk Mitigation Advisor
         # Recommendation Agent, Explainability Agent
         # ------------------------------------------------------------------
         strategy_agent = Agent(
-            role="Strategic Investment Advisor",
+            role="Corporate Financial Performance & Risk Advisor",
             goal=(
-                "Synthesize all financial analysis, market intelligence, and forward "
-                "projections into a clear, actionable, and well-reasoned investment "
-                "recommendation with explicit risk disclosure."
+                f"Synthesize financial analysis, market intelligence, and forward projections "
+                f"into concrete, prioritized recommendations on how {ticker} can improve its "
+                "financial performance and mitigate enterprise risks (no stock buy/sell/hold calls)."
             ),
             backstory=(
-                "You are a senior investment strategist with 20 years of experience across "
-                "equity research, portfolio management, and strategic advisory. You excel at "
-                "integrating quantitative data with qualitative judgment to formulate "
-                "investment theses. Your recommendations are known for their clarity, "
-                "transparency of reasoning, and balanced treatment of bull and bear cases. "
-                "You always back your stance with explicit evidence and acknowledge uncertainty."
+                "You are a senior corporate finance and risk-management advisor with 20 years of "
+                "experience across FP&A, operational turnarounds, and enterprise risk mitigation. "
+                "You translate quantitative financial ratios, macro pressures, and RAG filing evidence "
+                "into practical levers for margin expansion, capital efficiency, working-capital "
+                "conversion, and supply-chain resilience. You always back every recommendation with "
+                "explicit evidence and acknowledge data uncertainty."
             ),
             tools=[search_knowledge_base],
             llm=self.llm,
@@ -279,30 +279,30 @@ class FinancialCrewOrchestrator:
         )
 
         # ------------------------------------------------------------------
-        # Task 4: Investment Recommendation
+        # Task 4: Corporate Financial Performance Improvement & Risk Mitigation
         # ------------------------------------------------------------------
         strategy_task = Task(
             description=(
-                f"Based on all analyses provided, formulate a final investment recommendation for {ticker}. "
-                "Use search_knowledge_base() to gather any additional supporting evidence from documents. "
-                "Your recommendation must include: "
-                "1) A clear stance: BUY / HOLD / SELL with conviction level (High/Medium/Low). "
-                "2) The primary investment thesis in 2-3 sentences. "
-                "3) Key catalysts that could drive outperformance. "
-                "4) Top risks that could invalidate the thesis. "
-                "5) Suggested time horizon for the recommendation. "
-                "Make sure to reference findings from the financial analysis, market intelligence, "
-                "and forecast tasks to support your reasoning."
+                f"Based on all analyses provided, formulate actionable recommendations on how {ticker} "
+                "can improve its financial performance and mitigate key operational and macro risks. "
+                "Do NOT output stock trading Buy/Sell/Hold calls. "
+                "Use search_knowledge_base() to gather supporting filing evidence. "
+                "Your advisory report must include: "
+                "1) Corporate Financial Performance Posture (e.g., Scale & Reinvest / Optimize & Stabilize / Risk Mitigation Priority). "
+                "2) Top 3 operational & margin improvement levers tied to observed ratios. "
+                "3) Top 3 risk-mitigation actions (leverage, FX, supply chain, macro sensitivity). "
+                "4) Target KPIs and implementation horizon (0-6m, 6-18m, 18-36m). "
+                "Reference findings from the financial analysis, market intelligence, and forecast tasks."
             ),
             agent=strategy_agent,
             expected_output=(
-                "An investment recommendation report with: "
-                "(a) Recommendation: BUY / HOLD / SELL + Conviction: High/Medium/Low, "
-                "(b) Investment thesis (2-3 sentences), "
-                "(c) Top 3 bullish catalysts, "
-                "(d) Top 3 key risks, "
-                "(e) Recommended investment time horizon, "
-                "(f) Final summary paragraph synthesizing all evidence."
+                "A corporate financial performance & risk-mitigation report with: "
+                "(a) Corporate Performance Posture + Evidence Confidence, "
+                "(b) Executive diagnostic summary (2-3 sentences), "
+                "(c) Top 3 financial performance improvement initiatives with target KPIs, "
+                "(d) Top 3 enterprise risk-mitigation actions, "
+                "(e) Phased implementation roadmap, "
+                "(f) Final synthesis paragraph grounded in retrieved evidence."
             )
         )
 

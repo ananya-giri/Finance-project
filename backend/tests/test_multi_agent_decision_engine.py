@@ -236,9 +236,15 @@ class MultiAgentDecisionEngineTests(unittest.TestCase):
         self.assertEqual(by_agent["financial_health"]["status"], "ok")
         self.assertGreater(by_agent["financial_health"]["signal"], 0.3)
 
-        # Recommendation completes with BUY (not abstaining when rich fresh evidence agrees)
-        self.assertEqual(run["recommendation"]["results"]["stance"], "BUY")
+        # Recommendation completes with SCALE_AND_REINVEST (no stock Buy/Sell/Hold stances)
+        self.assertEqual(run["recommendation"]["results"]["stance"], "SCALE_AND_REINVEST")
+        self.assertEqual(run["recommendation"]["results"]["performance_posture"], "SCALE_AND_REINVEST")
         self.assertFalse(run["recommendation"]["results"]["abstained"])
+        self.assertGreaterEqual(len(run["context_handoffs"]), 6)
+        self.assertGreater(len(run["scored_risks"]), 0)
+        self.assertGreater(len(run["performance_recommendations"]), 0)
+        self.assertIn("rag_pipeline", run)
+        self.assertIn("report_artifacts", run)
 
     def test_freshness_aware_decay_and_stale_data_abstention(self):
         fresh_news = assess_freshness("2026-12-14T12:00:00Z", category="news", reference_time=REF_NOW)
@@ -521,9 +527,201 @@ class MultiAgentDecisionEngineTests(unittest.TestCase):
             db.commit()
 
             ok_res = OrchestratorAgent().run(AgentContext(ticker="AAPL", db=db))
-            self.assertIn(ok_res.data["consensus_stance"], {"BUY", "STRONG_BUY", "HOLD"})
+            self.assertIn(
+                ok_res.data["consensus_stance"],
+                {"SCALE_AND_REINVEST", "OPTIMIZE_AND_GROW", "STABILIZE_AND_OPTIMIZE"},
+            )
+            self.assertNotIn(ok_res.data["consensus_stance"], {"BUY", "STRONG_BUY", "HOLD", "SELL", "REDUCE", "RISK_OFF"})
             self.assertFalse(ok_res.data["abstained"])
             self.assertEqual(ok_res.data["telemetry"]["schema_validity_rate"], 1.0)
+            self.assertGreaterEqual(len(ok_res.data["context_handoffs"]), 6)
+            self.assertGreater(len(ok_res.data["scored_risks"]), 0)
+            self.assertGreater(len(ok_res.data["performance_recommendations"]), 0)
+
+            from backend.app.services.reporting_service import build_json_report, build_pdf_report
+            json_rep = build_json_report(ok_res.data)
+            self.assertEqual(json_rep["report_metadata"]["ticker"], "AAPL")
+            self.assertTrue(json_rep["inter_agent_context_handoffs"])
+            pdf_bytes = build_pdf_report(json_rep)
+            self.assertTrue(pdf_bytes.startswith(b"%PDF-"))
+        finally:
+            db.close()
+            engine.dispose()
+
+    def test_fastapi_orchestration_and_report_export_endpoints(self):
+        import os
+        from fastapi.testclient import TestClient
+        from backend.app.database import get_db
+        from backend.app.main import app
+
+        engine = create_engine(
+            "sqlite:///:memory:",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        Base.metadata.create_all(bind=engine)
+        TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+        def override_db():
+            s = TestingSessionLocal()
+            try:
+                yield s
+            finally:
+                s.close()
+
+        db = TestingSessionLocal()
+        orig_chroma = os.environ.get("FININTEL_CHROMA_DISABLE")
+        os.environ["FININTEL_CHROMA_DISABLE"] = "1"
+        app.dependency_overrides[get_db] = override_db
+        try:
+            comp = Company(ticker="AAPL", name="Apple Inc.", sector="Technology", industry="Consumer Electronics")
+            db.add(comp)
+            db.flush()
+            for yr, rev, np_val in [(2022, 360e9, 90e9), (2023, 383e9, 97e9), (2024, 391e9, 100e9), (2025, 420e9, 110e9), (2026, 450e9, 120e9)]:
+                db.add(StructuredMetric(
+                    company_id=comp.id, ticker="AAPL", period_type="ANNUAL",
+                    fiscal_period=f"{yr}-FY", period_end_date=datetime(yr, 9, 28).date(),
+                    revenue=rev, ebitda=rev * 0.35, ebit=rev * 0.31, net_profit=np_val,
+                    operating_margin=0.31, gross_margin=0.45, operating_cash_flow=np_val * 1.1,
+                    free_cash_flow=np_val * 1.0, debt_ratio=0.30, debt_to_equity=0.60, roe=0.90, roa=0.25, eps=6.5,
+                ))
+            db.add_all([
+                EconomicIndicator(category="INTEREST_RATE", name="Fed Funds", symbol="FEDFUNDS", current_value=4.25, unit="%", frequency="MONTHLY", source="FRED", last_updated=datetime.utcnow()),
+                EconomicIndicator(category="INFLATION_RATE", name="Headline CPI", symbol="CPIAUCSL", current_value=2.4, unit="%", frequency="MONTHLY", source="FRED", last_updated=datetime.utcnow()),
+                EconomicIndicator(category="INDUSTRY_GROWTH", name="Tech ETF", symbol="GROWTH-TECH", current_value=14.0, unit="%", frequency="DAILY", source="ETF", last_updated=datetime.utcnow()),
+                MarketIntelligenceEvent(title="Routine trade update", summary="Minor rule", event_type="GOVERNMENT_REGULATION", impact_category="REGULATORY", severity="LOW", sentiment="NEUTRAL", confidence_score=0.8, source="Reuters", event_date=datetime.utcnow()),
+            ])
+            db.commit()
+
+            client = TestClient(app)
+            r_orch = client.post("/api/orchestration/run", json={"ticker": "AAPL"})
+            self.assertEqual(r_orch.status_code, 200, r_orch.text)
+            payload = r_orch.json()
+            self.assertNotIn(payload["performance_posture"], {"BUY", "STRONG_BUY", "HOLD", "SELL", "REDUCE", "RISK_OFF"})
+            self.assertGreaterEqual(len(payload["context_handoffs"]), 6)
+            self.assertGreater(len(payload["scored_risks"]), 0)
+            self.assertGreater(len(payload["performance_recommendations"]), 0)
+
+            run_id = payload["run_id"]
+            r_json = client.get(f"/api/reports/multi-agent/{run_id}/json")
+            self.assertEqual(r_json.status_code, 200, r_json.text)
+            self.assertEqual(r_json.json()["report_metadata"]["run_id"], run_id)
+
+            r_pdf = client.get(f"/api/reports/multi-agent/{run_id}/pdf")
+            self.assertEqual(r_pdf.status_code, 200, r_pdf.text)
+            self.assertTrue(r_pdf.content.startswith(b"%PDF-"))
+
+            r_rag = client.get("/api/rag/status")
+            self.assertEqual(r_rag.status_code, 200, r_rag.text)
+            self.assertIn("chroma_db", r_rag.json())
+        finally:
+            app.dependency_overrides.clear()
+            if orig_chroma is None:
+                os.environ.pop("FININTEL_CHROMA_DISABLE", None)
+            else:
+                os.environ["FININTEL_CHROMA_DISABLE"] = orig_chroma
+            db.close()
+            engine.dispose()
+
+    def test_evidence_supervisor_succeeds_without_phase3_pkl_and_for_non_sec_tickers(self):
+        """Regression test: when Phase 3 .pkl artifacts are missing (or ticker is non-SEC like TCS),
+        market_data + document_rag + stored financial fallback still allow honest multi-source consensus.
+        """
+        engine = create_engine(
+            "sqlite:///:memory:",
+            connect_args={"check_same_thread": False},
+            poolclass=StaticPool,
+        )
+        Base.metadata.create_all(bind=engine)
+        db = sessionmaker(bind=engine)()
+        try:
+            comp = Company(ticker="TCS", name="Tata Consultancy Services", sector="Technology", industry="IT Services")
+            db.add(comp)
+            db.flush()
+            db.add(StructuredMetric(
+                company_id=comp.id, ticker="TCS", period_type="ANNUAL",
+                fiscal_period="2026-FY", period_end_date=datetime(2026, 3, 31).date(),
+                revenue=30e9, ebitda=8e9, ebit=7.2e9, net_profit=5.5e9,
+                operating_margin=0.24, gross_margin=0.40, operating_cash_flow=6.0e9,
+                free_cash_flow=5.4e9, debt_ratio=0.15, debt_to_equity=0.20, roe=0.45, roa=0.25,
+                current_ratio=2.1, eps=1.5, source="YFINANCE",
+            ))
+            db.commit()
+
+            comp_infy = Company(ticker="INFY", name="Infosys Limited", sector="Technology", country="India")
+            db.add(comp_infy)
+            db.flush()
+            db.add(StructuredMetric(
+                company_id=comp_infy.id, ticker="INFY", period_type="ANNUAL",
+                fiscal_period="2025-FY", period_end_date=datetime(2025, 12, 31).date(),
+                revenue=100e9, ebitda=28e9, ebit=25e9, net_profit=20e9,
+                operating_margin=0.25, gross_margin=0.40, operating_cash_flow=21e9,
+                free_cash_flow=19e9, debt_ratio=0.20, debt_to_equity=0.375, roe=0.25, roa=0.1333,
+                current_ratio=None, eps=None, source="SEC_EDGAR_HISTORICAL_INGESTION",
+            ))
+            db.commit()
+
+            class NotFoundSEC:
+                def company_facts(self, ticker, limit_per_concept=4):
+                    return {"status": "not_found", "ticker": ticker}
+                def submissions(self, ticker, limit=5):
+                    return {"status": "not_found", "ticker": ticker}
+
+            # Case 1: Non-SEC ticker (TCS) with stored financials + live macro/market -> completes without abstaining
+            sup_tcs = EvidenceSupervisor(
+                sec=NotFoundSEC(),
+                fred=FakeFREDConfigurable(method="FRED API"),
+                gdelt=FakeGDELTConfigurable(status="unavailable"),
+                market=FakeMarketConfigurable(count=25),
+                rag_search=lambda t, q: {"citations": []},
+                reference_time=REF_NOW,
+                db=db,
+            )
+            with patch("backend.app.services.evidence_agents.predict_phase3", return_value={"status": "unavailable", "reason": "Phase 3 artifact or metadata is missing"}):
+                run_tcs = sup_tcs.run("TCS")
+
+            self.assertEqual(run_tcs["validation_errors"], {})
+            self.assertFalse(run_tcs["recommendation"]["results"]["abstained"])
+            self.assertNotIn(run_tcs["recommendation"]["results"]["performance_posture"], {"BUY", "SELL", "HOLD", "INSUFFICIENT_EVIDENCE"})
+            self.assertGreater(len(run_tcs["performance_recommendations"]), 0)
+
+            # Case 1b: Non-SEC ticker with 349-day-old prior FY annual metrics (2025-12-31 vs REF_NOW 2026-12-15) must not collapse eff_n
+            with patch("backend.app.services.evidence_agents.predict_phase3", return_value={"status": "unavailable", "reason": "Phase 3 artifact or metadata is missing"}):
+                run_infy = sup_tcs.run("INFY")
+            self.assertEqual(run_infy["validation_errors"], {})
+            self.assertFalse(run_infy["recommendation"]["results"]["abstained"])
+            self.assertGreaterEqual(run_infy["recommendation"]["results"]["equal_weight_comparison"]["effective_agent_count"], 1.45)
+
+            # Case 2: US SEC ticker (AAPL) with 10-K RAG text citations + missing Phase 3 .pkl -> 3 independent source groups
+            sup_aapl = EvidenceSupervisor(
+                sec=FakeSECConfigurable(),
+                fred=FakeFREDConfigurable(method="FRED API"),
+                gdelt=FakeGDELTConfigurable(status="unavailable"),
+                market=FakeMarketConfigurable(count=25),
+                rag_search=lambda t, q: {
+                    "citations": [
+                        {
+                            "document_id": 5,
+                            "ticker": "AAPL",
+                            "title": "Apple Inc. 10-K",
+                            "similarity": 0.85,
+                            "verification_status": "VERIFIED",
+                            "date": "2026-11-03",
+                            "snippet": "Apple recorded strong operating margin expansion, record services revenue growth, and solid cash flow.",
+                        }
+                    ]
+                },
+                reference_time=REF_NOW,
+                db=db,
+            )
+            with patch("backend.app.services.evidence_agents.predict_phase3", return_value={"status": "unavailable", "reason": "Phase 3 artifact or metadata is missing"}):
+                run_aapl = sup_aapl.run("AAPL")
+
+            self.assertEqual(run_aapl["validation_errors"], {})
+            self.assertFalse(run_aapl["recommendation"]["results"]["abstained"])
+            self.assertGreaterEqual(len(run_aapl["recommendation"]["results"]["independent_source_groups"]), 3)
+            self.assertGreater(len(run_aapl["scored_risks"]), 0)
+            self.assertGreater(len(run_aapl["performance_recommendations"]), 0)
         finally:
             db.close()
             engine.dispose()

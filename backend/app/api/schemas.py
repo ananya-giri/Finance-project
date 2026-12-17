@@ -96,22 +96,21 @@ class PredictionRunRequest(BaseModel):
 
 class ModelPerformance(BaseModel):
     model: str
+    model_family: Optional[str] = None
     rmse: Optional[float] = None
     mae: Optional[float] = None
     mape: Optional[float] = None
+    r2_score: Optional[float] = None
+    theil_u: Optional[float] = None
+    directional_accuracy: Optional[float] = None
     status: str
     is_best: Optional[bool] = False
     holdout_points: Optional[int] = None
-    # How many samples the model's MAPE was trained on (evidence bar for
-    # "best": >= 3 training samples and >= 2 holdout points). Without this
-    # the API silently drops the field and the frontend cannot show why a
-    # model was not eligible to win.
     training_samples: Optional[int] = None
     degenerate: Optional[bool] = False
     selection_note: Optional[str] = None
-    # RandomForest only: the model's average error in the same units as its
-    # prediction (percentage points), so the frontend can show the error
-    # bar next to the number instead of a bare -46.43%.
+    error: Optional[str] = None
+    ensemble_weight: Optional[float] = None
     error_bar_pct_points: Optional[float] = None
 
 class PredictionRunResponse(BaseModel):
@@ -126,6 +125,9 @@ class PredictionRunResponse(BaseModel):
     selection_notes: List[str] = []
     historical: List[dict]
     forecasts: dict
+    cv_method: Optional[str] = None
+    data_points_used: Optional[int] = None
+    methodology: Optional[dict] = None
     status: str
 
 class RetrainRequest(BaseModel):
@@ -536,6 +538,7 @@ class RAGStatusResponse(BaseModel):
     total_chunks_stored: int
     indexed_tickers: List[str]
     persistence_type: str
+    chroma_db: Optional[Dict[str, Any]] = None
 
 class RAGIndexDetailItem(BaseModel):
     status: str
@@ -593,6 +596,7 @@ class OrchestrationRunResponse(BaseModel):
     ticker: str
     status: str
     consensus_stance: str
+    performance_posture: Optional[str] = None
     conviction_score: float
     total_execution_ms: int
     timestamp: str
@@ -602,6 +606,12 @@ class OrchestrationRunResponse(BaseModel):
     telemetry: Optional[Dict[str, Any]] = None
     abstained: Optional[bool] = None
     phase1_parallel_ms: Optional[int] = None
+    rag_pipeline: Optional[Dict[str, Any]] = None
+    context_handoffs: List[Dict[str, Any]] = []
+    scored_risks: List[Dict[str, Any]] = []
+    performance_recommendations: List[Dict[str, Any]] = []
+    report_artifacts: Optional[Dict[str, Any]] = None
+    report_preview: Optional[Dict[str, Any]] = None
     inter_agent_messages: List[Dict[str, Any]]
     orchestrator_metadata: Dict[str, Any]
 

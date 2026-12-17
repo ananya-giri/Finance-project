@@ -8,9 +8,13 @@ never touches the production DB or downloads models.
 """
 
 import hashlib
+import io
 import json
 import math
+import os
+import tempfile
 import unittest
+import zipfile
 from datetime import date, datetime
 
 import numpy as np
@@ -96,9 +100,15 @@ class CoreReliabilityTests(unittest.TestCase):
         self.db = make_session()
         self._orig_embedder = rag_service.get_embedding_model
         rag_service.get_embedding_model = lambda: FakeEmbedder()
+        self._orig_chroma_disable = os.environ.get("FININTEL_CHROMA_DISABLE")
+        os.environ["FININTEL_CHROMA_DISABLE"] = "1"
 
     def tearDown(self):
         rag_service.get_embedding_model = self._orig_embedder
+        if self._orig_chroma_disable is None:
+            os.environ.pop("FININTEL_CHROMA_DISABLE", None)
+        else:
+            os.environ["FININTEL_CHROMA_DISABLE"] = self._orig_chroma_disable
         self.db.close()
 
     def ingest(self, ticker, text, filename="filing.txt", title="Filing"):
@@ -195,6 +205,111 @@ class CoreReliabilityTests(unittest.TestCase):
         self.assertGreater(agg["cost_impact_pct"], 0)  # supply-chain costs rise
         self.assertGreater(result["overall_confidence"], 0)
         self.assertIn("revenue_impact_usd", result["absolute_estimates"])
+        self.assertIn("methodology", result)
+        self.assertIn("confidence_intervals", result)
+
+    def test_impact_assessment_filters_offtarget_and_damps_clusters(self):
+        from datetime import timedelta
+        add_company(self.db)
+        # 1 off-target JPM banking sanction + 3 correlated negative AAPL supply-chain events (1 stale)
+        self.db.add_all(
+            [
+                MarketIntelligenceEvent(
+                    title="OFAC banking sanction on JPMorgan Chase",
+                    summary="Cross-border banking penalty targeting JPM.",
+                    event_type="SANCTION",
+                    impact_category="FINANCIAL",
+                    severity="CRITICAL",
+                    sentiment="NEGATIVE",
+                    confidence_score=0.9,
+                    source="Reuters",
+                    affected_sectors=json.dumps(["Financials", "Banking"]),
+                    affected_tickers=json.dumps(["JPM"]),
+                    event_date=datetime.utcnow(),
+                ),
+                MarketIntelligenceEvent(
+                    title="Apple supplier disruption alert",
+                    summary="Foxconn shipment delay hits Apple hardware output.",
+                    event_type="SUPPLY_CHAIN",
+                    impact_category="SUPPLY_CHAIN",
+                    severity="HIGH",
+                    sentiment="NEGATIVE",
+                    sentiment_score=0.15,
+                    confidence_score=0.9,
+                    source="Reuters",
+                    affected_sectors=json.dumps(["Technology"]),
+                    affected_tickers=json.dumps(["AAPL"]),
+                    event_date=datetime.utcnow(),
+                ),
+                MarketIntelligenceEvent(
+                    title="Apple chip packaging bottleneck",
+                    summary="TSMC packaging constraint weighs on Apple volume.",
+                    event_type="SUPPLY_CHAIN",
+                    impact_category="SUPPLY_CHAIN",
+                    severity="HIGH",
+                    sentiment="NEGATIVE",
+                    sentiment_score=0.20,
+                    confidence_score=0.85,
+                    source="Yahoo Finance RSS",
+                    affected_sectors=json.dumps(["Technology"]),
+                    affected_tickers=json.dumps(["AAPL"]),
+                    event_date=datetime.utcnow() - timedelta(days=5),
+                ),
+                MarketIntelligenceEvent(
+                    title="Older electronics logistics bottleneck",
+                    summary="Older port delay affecting Technology shipments.",
+                    event_type="SUPPLY_CHAIN",
+                    impact_category="SUPPLY_CHAIN",
+                    severity="HIGH",
+                    sentiment="NEGATIVE",
+                    sentiment_score=0.25,
+                    confidence_score=0.75,
+                    source="GDELT DOC API",
+                    affected_sectors=json.dumps(["Technology"]),
+                    affected_tickers=json.dumps([]),
+                    event_date=datetime.utcnow() - timedelta(days=45),
+                ),
+            ]
+        )
+        self.db.commit()
+        res = ImpactAssessmentService.assess_company(self.db, "AAPL", refresh_live=False)
+        # Off-target JPM sanction excluded (zero spillover hallucination)
+        self.assertEqual(res["events_filtered_unrelated"], 1)
+        self.assertEqual(res["events_assessed"], 3)
+        # Cluster damping + tanh saturation yields strictly smaller magnitude than naive linear sum
+        linear_rev_sum = sum(abs(e["revenue_impact_pct"]) for e in res["event_assessments"])
+        self.assertLess(abs(res["aggregate_impact"]["revenue_impact_pct"]), linear_rev_sum)
+        # Older event has lower temporal decay than fresh event
+        decays = {e["title"]: e["temporal_decay"] for e in res["event_assessments"]}
+        self.assertGreater(
+            decays["Apple supplier disruption alert"],
+            decays["Older electronics logistics bottleneck"],
+        )
+
+    def test_pptx_status_report_extraction_and_indexing(self):
+        add_company(self.db)
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr(
+                "ppt/slides/slide1.xml",
+                '<?xml version="1.0" encoding="UTF-8"?><p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>Company: Apple Inc. (AAPL) Q4 Status Report: Operating margin improved and supply chain diversification underway.</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>',
+            )
+        res = DocumentIngestionService.ingest_document(
+            db=self.db,
+            ticker="AAPL",
+            doc_type="STATUS_REPORT",
+            title="AAPL Q4 Status Deck",
+            file_bytes=buf.getvalue(),
+            original_filename="aapl_status.pptx",
+            fiscal_period="2025-Q4",
+        )
+        self.assertEqual(res["status"], "SUCCESS")
+        self.assertGreater(res["chunks_indexed"], 0)
+        search = RAGService.search_evidence(
+            self.db, query="supply chain margin", ticker="AAPL", min_similarity=0.0
+        )
+        self.assertTrue(search["evidence"])
+        self.assertIn("Status Report", search["evidence"][0]["text"])
 
     def test_chat_answers_in_same_language(self):
         add_company(self.db)
@@ -369,7 +484,8 @@ class Phase7ExplainabilityTests(unittest.TestCase):
 
         context = AgentContext(ticker="AAPL", db=None)
         context.set_shared("recommendation", {
-            "strategic_stance": "BUY",
+            "strategic_stance": "OPTIMIZE_AND_GROW",
+            "performance_posture": "OPTIMIZE_AND_GROW",
             "conviction_index": 73.8,
             "component_scores": {
                 "financial_performance": 84.1,
@@ -382,8 +498,8 @@ class Phase7ExplainabilityTests(unittest.TestCase):
         result = ExplainabilityAgent().execute(context)
         self.assertLess(result.data["faithfulness_gap_pts"], 0.15)
         triggers = result.data["counterfactual_triggers"]
-        self.assertTrue(any(t["target_direction"] == "UPGRADE_TO_STRONG_BUY" for t in triggers))
-        upgrade = next(t for t in triggers if t["target_direction"] == "UPGRADE_TO_STRONG_BUY")
+        self.assertTrue(any(t["target_direction"] == "UPGRADE_TO_SCALE_AND_REINVEST" for t in triggers))
+        upgrade = next(t for t in triggers if t["target_direction"] == "UPGRADE_TO_SCALE_AND_REINVEST")
         self.assertAlmostEqual(upgrade["conviction_change_needed"], 6.2, places=1)
         # No invented margin/ROE defaults in causal text.
         text = " ".join(step["reasoning"] for step in result.data["causal_chain"])
@@ -418,3 +534,50 @@ class Phase9PortfolioTests(unittest.TestCase):
         comparison = compare_companies(db, ["AAPL", "ZZZZ"])
         self.assertEqual(comparison["companies"][1]["name"], None)
         self.assertTrue(watchlist_remove(db, "AAPL")["available"])
+
+
+class Phase10PredictionEngineTests(unittest.TestCase):
+    def test_multi_model_walk_forward_seasonal_quarterly_and_annual(self):
+        from backend.app.models.predictions import ModelRegistry, PredictionRun
+        from backend.app.services.prediction_engine import PredictionEngine
+
+        db = make_session()
+        PredictionRun.__table__.create(db.get_bind(), checkfirst=True)
+        ModelRegistry.__table__.create(db.get_bind(), checkfirst=True)
+        company = add_company(db)
+        # Add 5 more annual points (total 6 including 2025-FY from add_company) + 8 strongly seasonal quarterly points (Q4 spikes)
+        for yr, rev in [(2020, 274e9), (2021, 365e9), (2022, 394e9), (2023, 383e9), (2024, 391e9)]:
+            db.add(StructuredMetric(
+                company_id=company.id, ticker="AAPL", period_type="ANNUAL",
+                fiscal_period=f"{yr}-FY", period_end_date=date(yr, 9, 30),
+                revenue=rev, ebitda=rev * 0.34, net_profit=rev * 0.26, operating_cash_flow=rev * 0.29,
+            ))
+        q_series = [
+            (2024, 4, 12, 124e9), (2025, 1, 3, 95e9), (2025, 2, 6, 94e9), (2025, 3, 9, 102e9),
+            (2025, 4, 12, 143e9), (2026, 1, 3, 109e9), (2026, 2, 6, 108e9), (2026, 3, 9, 114e9),
+        ]
+        for yr, q, mo, rev in q_series:
+            db.add(StructuredMetric(
+                company_id=company.id, ticker="AAPL", period_type="QUARTERLY",
+                fiscal_period=f"{yr}-Q{q}", period_end_date=date(yr, mo, 28),
+                revenue=rev, ebitda=rev * 0.34, net_profit=rev * 0.26, operating_cash_flow=rev * 0.29,
+            ))
+        db.commit()
+
+        ann = PredictionEngine.run_prediction(db, "AAPL", "REVENUE", "ANNUAL")
+        self.assertEqual(ann["status"], "COMPLETED")
+        self.assertEqual(len(ann["models"]), 5)
+        self.assertTrue(all(m["status"] == "SUCCESS" for m in ann["models"]))
+        self.assertIn("methodology", ann)
+
+        qtr = PredictionEngine.run_prediction(db, "AAPL", "REVENUE", "QUARTERLY")
+        self.assertEqual(len(qtr["models"]), 5)
+        self.assertTrue(all(m["status"] == "SUCCESS" for m in qtr["models"]))
+        best_q = next(m for m in qtr["models"] if m["is_best"])
+        self.assertIsNotNone(best_q["theil_u"])
+        self.assertLess(best_q["theil_u"], 1.0)
+        q4_2026 = qtr["forecasts"][qtr["best_model"]][0]
+        q1_2027 = qtr["forecasts"][qtr["best_model"]][1]
+        self.assertGreater(q4_2026["value"], q1_2027["value"])
+        self.assertLess(q4_2026["lower"], q4_2026["value"])
+        self.assertGreater(q4_2026["upper"], q4_2026["value"])

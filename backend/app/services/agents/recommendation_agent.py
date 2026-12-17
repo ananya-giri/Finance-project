@@ -3,6 +3,11 @@ import math
 from typing import Dict, Any, List, Optional
 from backend.app.services.agents.base_agent import BaseAgent, AgentContext, AgentResult, evidence_confidence
 from backend.app.services.decision_engine import combine_freshness, detect_disagreement
+from backend.app.services.performance_advisory import (
+    build_performance_recommendations,
+    build_scored_risks,
+    map_score_to_posture,
+)
 from backend.app.services.rag_service import RAGService
 
 logger = logging.getLogger("recommendation_agent")
@@ -33,15 +38,15 @@ class RecommendationAgent(BaseAgent):
     abstains with INSUFFICIENT_EVIDENCE when evidence is missing or conflicting.
     """
     agent_id: str = "RECOMMENDATION"
-    name: str = "Recommendation Agent"
-    role: str = "Chief Strategic Investment & Capital Allocation Officer"
-    description: str = "Synthesizes multi-agent telemetry to formulate actionable corporate strategy, capital allocation directives, and risk mitigation roadmaps."
-    version: str = "2.0.0"
+    name: str = "Performance & Mitigation Agent"
+    role: str = "Corporate Financial Performance & Risk Mitigation Advisor"
+    description: str = "Synthesizes multi-agent risk and financial telemetry plus RAG filing context to formulate corporate financial performance improvement and risk mitigation roadmaps (no buy/sell/hold trading calls)."
+    version: str = "3.0.0"
     capabilities: List[str] = [
-        "Holistic Multi-Domain Strategic Synthesis",
+        "Scored Enterprise Risk & Financial Gap Synthesis",
         "Evidence-Weighted Aggregation vs Equal-Weight Benchmarking",
-        "Capital Allocation Prioritization (R&D, Deleveraging, Dividends/Buybacks)",
-        "Operational Supply Chain Risk Mitigation Roadmap Formulation",
+        "Corporate Performance Improvement Recommendations (Margin, Leverage, Cash Flow, ROIC)",
+        "Operational Supply Chain & Macro Risk Mitigation Roadmap",
         "Disagreement Detection & Reliable INSUFFICIENT_EVIDENCE Abstention",
     ]
 
@@ -114,28 +119,33 @@ class RecommendationAgent(BaseAgent):
                 "domain_weight": _DOMAIN_WEIGHTS[comp_name],
             })
 
-        # Check for RAG document evidence attribution
-        rag_citation = None
-        if db is not None:
+        # Check for RAG document evidence passed via shared memory or direct RAG QA lookup
+        rag_evidence_list: List[Dict[str, Any]] = list(context.get_shared("rag_evidence") or [])
+        if not rag_evidence_list and db is not None:
             try:
                 rag_res = RAGService.search_evidence(
                     db=db,
-                    query=f"{ticker} strategic performance capital allocation competitive advantage",
+                    query=f"{ticker} financial performance margin cost optimization risk mitigation",
                     ticker=ticker,
-                    top_k=2
+                    top_k=3
                 )
-                if rag_res.get("evidence"):
-                    top_chunk = rag_res["evidence"][0]
-                    rag_citation = {
-                        "document_title": top_chunk.get("title"),
-                        "doc_type": top_chunk.get("doc_type"),
-                        "provenance": f"Chunk {top_chunk.get('chunk_index', 0)} / Period: {top_chunk.get('fiscal_period', 'N/A')}",
-                        "verification_status": top_chunk.get("metadata", {}).get("verification_status"),
-                        "similarity_score": top_chunk.get("similarity_score"),
-                        "snippet": top_chunk["text"][:160] + "..."
-                    }
+                rag_evidence_list = rag_res.get("evidence") or []
+                if rag_evidence_list:
+                    context.set_shared("rag_evidence", rag_evidence_list)
             except Exception:
                 pass
+
+        rag_citation = None
+        if rag_evidence_list:
+            top_chunk = rag_evidence_list[0]
+            rag_citation = {
+                "document_title": top_chunk.get("title"),
+                "doc_type": top_chunk.get("doc_type"),
+                "provenance": f"Chunk {top_chunk.get('chunk_index', 0)} / Period: {top_chunk.get('fiscal_period', 'N/A')}",
+                "verification_status": (top_chunk.get("metadata") or {}).get("verification_status"),
+                "similarity_score": top_chunk.get("similarity_score"),
+                "snippet": (top_chunk.get("text") or "")[:160] + "..."
+            }
 
         agg_freshness = combine_freshness(freshness_parts, category="default")
 
@@ -182,7 +192,7 @@ class RecommendationAgent(BaseAgent):
             if (weighted_items and total_eff_w > 0) else None
         )
 
-        # Standard domain-weight conviction over available components (preserving faithfulness for Explainability).
+        # Standard domain-weight score over available components (preserving faithfulness for Explainability).
         if not abstention_reasons and weighted_items:
             avail_domain_w = sum(it["domain_weight"] for it in weighted_items)
             # If all 5 domains present, avail_domain_w == 1.0 (matches legacy formula); otherwise renormalize cleanly.
@@ -190,104 +200,128 @@ class RecommendationAgent(BaseAgent):
                 sum(it["score"] * (it["domain_weight"] / avail_domain_w) for it in weighted_items),
                 1,
             )
-            if conviction_index >= 80.0:
-                stance = "STRONG_BUY"
-                stance_narrative = "Outstanding fundamentals, wide competitive moat, and strong forward cash generation outweigh external macro friction."
-            elif conviction_index >= 68.0:
-                stance = "BUY"
-                stance_narrative = "Favorable growth profile and robust balance sheet provide attractive risk-adjusted strategic expansion opportunity."
-            elif conviction_index >= 52.0:
-                stance = "HOLD"
-                stance_narrative = "Solid historical performance balanced against elevated geopolitical exposure and monetary rate tightening."
-            elif conviction_index >= 40.0:
-                stance = "REDUCE"
-                stance_narrative = "Margin pressure, heavy debt service, or severe trade restrictions warrant capital preservation."
-            else:
-                stance = "RISK_OFF"
-                stance_narrative = "Substantial systemic headwinds across financial and external macro vectors indicate defensive restructuring."
+            stance, stance_narrative = map_score_to_posture(conviction_index)
             abstained = False
             agent_status = "INCOMPLETE" if missing_domains else "COMPLETED"
         else:
             stance = "INSUFFICIENT_EVIDENCE"
             conviction_index = 0.0
             stance_narrative = (
-                "Insufficient or conflicting evidence across specialist agents to issue an investment stance: "
+                "Insufficient or conflicting evidence across specialist agents to issue corporate performance recommendations: "
                 + "; ".join(abstention_reasons)
             )
             abstained = True
             agent_status = "INSUFFICIENT_EVIDENCE"
 
+        fin_ms = fin_data.get("metrics_summary") or {}
+        econ_km = econ_data.get("key_metrics") or {}
+        econ_sens = econ_data.get("sensitivities") or {}
+        moat_info = ind_data.get("competitive_moat") or {}
+        ml_fc = fc_data.get("ml_profit_forecast") or {}
+        ml_prob = ml_fc.get("probability_profit_up") if isinstance(ml_fc, dict) else None
+
+        scored_risks = build_scored_risks(
+            operating_margin_pct=fin_ms.get("latest_operating_margin_pct"),
+            margin_change_bps=fin_ms.get("margin_change_bps"),
+            debt_to_equity=fin_ms.get("latest_debt_to_equity"),
+            debt_ratio_pct=fin_ms.get("latest_debt_ratio_pct"),
+            fcf_conversion_pct=fin_ms.get("fcf_conversion_pct"),
+            macro_health_score=macro_score,
+            fed_funds_rate_pct=econ_km.get("fed_funds_rate_pct"),
+            geopolitical_risk_index=geo_risk_idx,
+            base_cagr_pct=base_cagr,
+            ml_profit_up_prob=ml_prob,
+        )
+
+        performance_recommendations = build_performance_recommendations(
+            ticker=ticker,
+            abstained=abstained,
+            abstention_reasons=abstention_reasons,
+            operating_margin_pct=fin_ms.get("latest_operating_margin_pct"),
+            margin_change_bps=fin_ms.get("margin_change_bps"),
+            roe_pct=fin_ms.get("latest_roe_pct"),
+            debt_to_equity=fin_ms.get("latest_debt_to_equity"),
+            debt_ratio_pct=fin_ms.get("latest_debt_ratio_pct"),
+            fcf_conversion_pct=fin_ms.get("fcf_conversion_pct"),
+            revenue_cagr_pct=fin_ms.get("revenue_cagr_pct"),
+            fed_funds_rate_pct=econ_km.get("fed_funds_rate_pct"),
+            headline_cpi_pct=econ_km.get("headline_cpi_pct"),
+            fx_headwind=econ_sens.get("fx_dollar_strength_impact"),
+            geopolitical_risk_index=geo_risk_idx,
+            moat_rating=moat_info.get("rating"),
+            base_cagr_pct=base_cagr,
+            ml_profit_up_prob=ml_prob,
+            rag_citations=rag_evidence_list,
+        )
+
         capital_allocation = [] if abstained else [
             {
-                "priority": "HIGH",
-                "category": "Organic R&D Reinvestment",
-                "action": "Maintain disciplined R&D spending targeting next-generation proprietary platforms and artificial intelligence architectures.",
-                "allocation_pct": 45
-            },
-            {
-                "priority": "MEDIUM",
-                "category": "Supply Chain Diversification & Near-Shoring",
-                "action": "Allocate capital expenditure toward dual-sourcing manufacturing hubs outside concentrated geopolitical regions.",
-                "allocation_pct": 25
-            },
-            {
-                "priority": "MEDIUM",
-                "category": "Shareholder Return & Deleveraging",
-                "action": "Deploy surplus free cash flow toward opportunistic share repurchases while keeping net leverage below 1.5x EBITDA.",
-                "allocation_pct": 30
+                "priority": rec["priority"],
+                "category": rec["lever"],
+                "action": rec["action_steps"][0] if rec.get("action_steps") else rec["title"],
+                "target_kpi": rec["target_kpi"],
+                "priority_score": rec["priority_score"],
             }
+            for rec in performance_recommendations[:4]
         ]
 
         phased_horizons = {} if abstained else {
             "tactical_0_6m": [
-                "Institute targeted foreign exchange hedging to mitigate US Dollar volatility against international sales.",
-                "Review tier-1 supplier logistics resilience against emerging maritime trade chokepoints."
-            ],
+                rec["title"] + f" — {rec['target_kpi']}"
+                for rec in performance_recommendations
+                if "0–6" in rec.get("timeline", "") or "0–12" in rec.get("timeline", "")
+            ][:3],
             "strategic_12_24m": [
-                "Accelerate market expansion in high-margin enterprise segments where ecosystem switching costs are highest.",
-                "Optimize working capital cycles to sustain 90%+ Free Cash Flow conversion."
-            ],
+                rec["title"] + f" — {rec['target_kpi']}"
+                for rec in performance_recommendations
+                if "18" in rec.get("timeline", "") or "24" in rec.get("timeline", "")
+            ][:3],
             "structural_3_5y": [
-                "Reinforce proprietary intellectual property moats against emerging low-cost competitors.",
-                "Scale strategic international partnerships to safeguard market leadership across emerging markets."
-            ]
+                "Reinforce high-ROIC operational moats and track recurring cash conversion against quarterly benchmarks.",
+                "Institutionalize multi-region supplier resilience and automated financial risk telemetry.",
+            ],
         }
 
         if abstained:
             insights = [
-                f"Recommendation abstained: INSUFFICIENT_EVIDENCE ({len(abstention_reasons)} gate(s) triggered).",
+                f"Performance advisory abstained: INSUFFICIENT_EVIDENCE ({len(abstention_reasons)} gate(s) triggered).",
                 *[f"Abstention reason: {r}" for r in abstention_reasons],
             ]
             summary_text = (
-                f"Recommendation Agent abstained for {ticker} with INSUFFICIENT_EVIDENCE "
+                f"Performance & Mitigation Agent abstained for {ticker} with INSUFFICIENT_EVIDENCE "
                 f"because: {'; '.join(abstention_reasons)}"
             )
         else:
             cagr_txt = f"{base_cagr:.1f}%" if base_cagr is not None else "unavailable"
+            top_rec = performance_recommendations[0] if performance_recommendations else {}
             insights = [
-                f"Strategic Stance: {stance.replace('_', ' ')} (Conviction Score: {conviction_index}/100).",
-                f"Core Rationale: {stance_narrative}",
-                f"Primary Capital Allocation Priority: {capital_allocation[0]['action']}",
-                "Risk Mitigation: Focus on supply chain near-shoring and active FX hedging (Tactical 0-6m).",
-                f"Growth Vector: Base forward 3-year revenue CAGR of {cagr_txt} supports continued reinvestment."
+                f"Corporate Performance Posture: {stance.replace('_', ' ')} (Health Index: {conviction_index}/100).",
+                f"Core Assessment: {stance_narrative}",
+                f"Top Performance Improvement Lever: {top_rec.get('title', 'Cost & Margin Optimization')} ({top_rec.get('current_baseline', '')}).",
+                f"Scored Risk Highlights: {sum(1 for r in scored_risks if r['severity'] in {'HIGH', 'CRITICAL'})} elevated risk vector(s) identified across operational, balance-sheet, and external domains.",
+                f"Forward Baseline: Projected 3-year revenue CAGR of {cagr_txt} informs reinvestment vs mitigation pacing.",
             ]
             summary_text = (
-                f"Recommendation Agent synthesized telemetry across {len(weighted_items)}/5 specialist domains for {ticker}. "
-                f"The formulated strategic stance is '{stance.replace('_', ' ')}' with an overall Conviction Index of {conviction_index}/100. "
-                f"Key guidance emphasizes disciplined organic R&D reinvestment (45% allocation) alongside supply chain near-shoring."
+                f"Performance & Mitigation Agent synthesized telemetry across {len(weighted_items)}/5 specialist domains for {ticker}. "
+                f"Corporate Performance Posture is '{stance.replace('_', ' ')}' (Health Index: {conviction_index}/100), "
+                f"yielding {len(performance_recommendations)} prioritized performance-improvement and risk-mitigation recommendations."
             )
 
         data_payload = {
             "ticker": ticker,
             "strategic_stance": stance,
+            "performance_posture": stance,
             "abstained": abstained,
             "abstention_reasons": abstention_reasons,
             "missing_domains": missing_domains,
             "conviction_index": conviction_index,
             "core_rationale": stance_narrative,
+            "scored_risks": scored_risks,
+            "performance_recommendations": performance_recommendations,
             "capital_allocation": capital_allocation,
             "phased_horizons": phased_horizons,
             "grounded_document_citation": rag_citation,
+            "rag_citations_used": len(rag_evidence_list),
             "component_scores": raw_scores,
             "disagreement_metrics": disagreement_metrics,
             "equal_weight_comparison": {

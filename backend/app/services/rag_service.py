@@ -526,11 +526,16 @@ class RAGService:
                 chunk_meta["chunk_index"] = idx
                 chroma_metadatas.append(chunk_meta)
 
+            chroma_embeddings = [
+                emb_vector.tolist() if hasattr(emb_vector, "tolist") else list(emb_vector)
+                for emb_vector in embeddings
+            ]
             chroma_result = ChromaService.add_document_chunks(
                 ticker=doc.ticker,
                 doc_id=str(doc.id),
                 chunks=chunks,
-                metadatas=chroma_metadatas
+                metadatas=chroma_metadatas,
+                embeddings=chroma_embeddings,
             )
             chroma_indexed = chroma_result.get("status") == "INDEXED"
             if chroma_indexed:
@@ -1021,6 +1026,13 @@ class RAGService:
         else:
             status = "READY"
 
+        chroma_stats: Dict[str, Any] = {}
+        try:
+            from backend.app.services.chroma_service import ChromaService
+            chroma_stats = ChromaService.get_collection_stats()
+        except Exception as exc:
+            chroma_stats = {"status": "UNAVAILABLE", "error": str(exc)}
+
         return {
             "status": status,
             "embedding_model": EMBEDDING_MODEL_NAME,
@@ -1033,7 +1045,8 @@ class RAGService:
             "sample_documents_count": sample,
             "total_chunks_stored": total_chunks,
             "indexed_tickers": sorted(list(set(distinct_tickers))),
-            "persistence_type": "SQLite Persistent Vector Storage (document_chunks)"
+            "persistence_type": "Hybrid SQLite (BM25 + BGE-small) + ChromaDB Persistent Vector Store",
+            "chroma_db": chroma_stats,
         }
 
     @staticmethod
@@ -1067,7 +1080,10 @@ class RAGService:
         if ext == ".pdf":
             from backend.app.services.document_ingestion import DocumentIngestionService
             return DocumentIngestionService._extract_text_from_pdf(resolved_path)
-        elif ext in [".txt", ".json", ".log"]:
+        elif ext == ".pptx":
+            from backend.app.services.document_ingestion import DocumentIngestionService
+            return DocumentIngestionService._extract_text_from_pptx(resolved_path)
+        elif ext in [".txt", ".md", ".json", ".log"]:
             try:
                 with open(resolved_path, "r", encoding="utf-8", errors="replace") as f:
                     return f.read()

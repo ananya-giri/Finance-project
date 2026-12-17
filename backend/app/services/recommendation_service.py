@@ -371,9 +371,9 @@ class RecommendationService:
             "timeframe": "MEDIUM_TERM",
             "expected_impact": "EPS accretion of 4.5%–6.0% and reduction in net debt/EBITDA below 1.2x",
             "action_steps": [
-                "Allocate 50% of annual free cash flow (${fcf * 0.5:,.0f}) toward programmatic share buybacks during market dips.",
+                f"Allocate 50% of annual free cash flow (${fcf * 0.5:,.0f}) toward high-ROIC reinvestment and balance-sheet resilience.",
                 "Dedicate 25% of cash flow toward opportunistic retirement of high-coupon debt tranches.",
-                "Maintain a $10B–$15B liquid reserve for tactical accretive bolt-on acquisitions in proprietary technologies."
+                f"Maintain a liquid working-capital reserve (~${max(fcf * 0.25, rev * 0.03):,.0f}) for supply-chain and operational contingencies."
             ],
             "supporting_metrics": {
                 "annual_free_cash_flow": f"${fcf:,.0f}",
@@ -421,8 +421,9 @@ class RecommendationService:
 
                 prompt = ChatPromptTemplate.from_messages([
                     ("system", (
-                        "You are the Chief Investment Officer and Strategic Advisory Lead. "
-                        "You formulate decisive, data-grounded corporate strategies."
+                        "You are a Corporate Financial Performance & Risk Mitigation Advisor. "
+                        "You formulate concrete, metric-grounded strategies to improve corporate margins, "
+                        "capital efficiency, cash flow, and risk resilience (never issue stock buy/sell/hold calls)."
                     )),
                     ("user", (
                         "Synthesize an Executive Strategic Blueprint for {ticker}.\n\n"
@@ -461,8 +462,8 @@ class RecommendationService:
         # Analytical executive summary fallback
         top_rec = recommendations[0]
         return (
-            f"### Executive Strategic Blueprint: Multi-Horizon Transformation for {ticker}\n\n"
-            f"**Strategic Stance & Capital Moat:**\n"
+            f"### Executive Performance & Risk Improvement Blueprint for {ticker}\n\n"
+            f"**Corporate Financial Posture & Operating Baseline:**\n"
             f"{ticker} operates from a position of exceptional balance sheet strength, backed by annual free cash flow "
             f"generation of **${context['free_cash_flow']:,.0f}** and an operating margin of **{context['operating_margin_pct']}%**. "
             f"However, with 5-year revenue compounding at **{context['revenue_cagr_pct']}%**, the organization must proactively "

@@ -68,6 +68,8 @@ export const runAgent = async (agentId: string, payload: any) =>
   (await api.post(`/api/agents/${agentId}/run`, payload)).data;
 export const runOrchestration = async (payload: { ticker: string; goals?: string[] }) =>
   (await api.post('/api/orchestration/run', payload)).data;
+export const fetchLatestOrchestration = async (ticker: string) =>
+  (await api.get(`/api/orchestration/latest/${encodeURIComponent(ticker)}`)).data;
 export const fetchOrchestrationRuns = async () => (await api.get('/api/orchestration/runs')).data;
 
 export const runPrediction = async (payload: {
@@ -122,8 +124,11 @@ export const explainMlForecast = async (ticker: string) =>
 export const getMlForecast = async (ticker: string) =>
   (await api.get(`/api/predictions/ml-forecast/${ticker}`)).data;
 
-export const runImpactAssessment = async (ticker: string, include_sample: boolean = false) =>
-  (await api.post('/api/impact-assessment/run', { ticker, include_sample })).data;
+export const runImpactAssessment = async (
+  ticker: string,
+  include_sample: boolean = false,
+  refresh_live: boolean = true
+) => (await api.post('/api/impact-assessment/run', { ticker, include_sample, refresh_live })).data;
 export const fetchImpactHistory = async (ticker?: string) =>
   (await api.get(ticker ? `/api/impact-assessment/history?ticker=${ticker}` : '/api/impact-assessment/history')).data;
 
@@ -160,3 +165,7 @@ export const fetchAgentTelemetry = async () =>
   (await api.get('/api/agents/telemetry')).data;
 export const fetchDataIntegrationStatus = async () =>
   (await api.get('/api/data-integration/status')).data;
+export const exportMultiAgentReportJsonUrl = (runId: string) =>
+  `/api/reports/multi-agent/${encodeURIComponent(runId)}/json`;
+export const exportMultiAgentReportPdfUrl = (runId: string) =>
+  `/api/reports/multi-agent/${encodeURIComponent(runId)}/pdf`;

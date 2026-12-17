@@ -2,74 +2,20 @@
 LangChain Tools for FinIntel Multi-Agent System
 to Specialized tools used by CrewAI agents via LangChain.
 
-Per-run DB/ticker context is set by the orchestrator before running a
-crew and is genuinely isolated between concurrent runs: it lives in
-contextvars, not module globals. (Previously _current_db/_current_ticker
-were plain module globals despite this docstring's thread-local claim,
-so two concurrent crew runs on the sync endpoint's threadpool could
-overwrite each other's ticker scope.) Note contextvars propagate to
-asyncio tasks created after the context is set, but not to raw threads
-spawned inside a crew; such threads would see no context and fail
-closed via _get_db() rather than silently using another run's scope.
+Thread-local DB context is set by the orchestrator before running a crew.
 """
 
-import contextvars
 import json
 import logging
-import sys
-import types
 from typing import Optional
 
 from langchain_core.tools import tool
 
 logger = logging.getLogger("langchain_tools")
 
-_current_db_var: contextvars.ContextVar = contextvars.ContextVar(
-    "finintel_tool_db", default=None)
-_current_ticker_var: contextvars.ContextVar = contextvars.ContextVar(
-    "finintel_tool_ticker", default=None)
-
-
-def set_tool_context(db=None, ticker: Optional[str] = None) -> None:
-    """Set this run's DB session and ticker scope (orchestrator use)."""
-    _current_db_var.set(db)
-    _current_ticker_var.set(ticker)
-
-
-def clear_tool_context() -> None:
-    """Clear this run's context; other concurrent runs are unaffected."""
-    _current_db_var.set(None)
-    _current_ticker_var.set(None)
-
-
-def get_tool_ticker() -> Optional[str]:
-    return _current_ticker_var.get()
-
-
-class _ToolContextModule(types.ModuleType):
-    """Back-compat: langchain_tools._current_db / _current_ticker
-    attribute access is routed to the contextvars above, so legacy
-    assignment (tools_module._current_ticker = "AAPL") sets only the
-    current context's scope instead of a shared module global."""
-
-    @property
-    def _current_db(self):
-        return _current_db_var.get()
-
-    @_current_db.setter
-    def _current_db(self, value):
-        _current_db_var.set(value)
-
-    @property
-    def _current_ticker(self):
-        return _current_ticker_var.get()
-
-    @_current_ticker.setter
-    def _current_ticker(self, value):
-        _current_ticker_var.set(value)
-
-
-sys.modules[__name__].__class__ = _ToolContextModule
+# Module-level context variables — set by crewai_orchestrator before kickoff
+_current_db = None
+_current_ticker: Optional[str] = None
 
 
 # ---------------------------------------------------------------------------
@@ -77,13 +23,12 @@ sys.modules[__name__].__class__ = _ToolContextModule
 # ---------------------------------------------------------------------------
 
 def _get_db():
-    db = _current_db_var.get()
-    if db is None:
+    if _current_db is None:
         raise RuntimeError(
             "Database session not initialized. "
-            "Call langchain_tools.set_tool_context(db=..., ticker=...) before running tools."
+            "Set langchain_tools._current_db before running tools."
         )
-    return db
+    return _current_db
 
 
 # ---------------------------------------------------------------------------
@@ -152,34 +97,30 @@ def search_knowledge_base(query: str, ticker: str = "") -> str:
         from backend.app.services.chroma_service import ChromaService
 
         requested = ticker.upper().strip() if ticker and ticker.strip() else None
-        current_raw = get_tool_ticker()
-        current_ticker = (current_raw.upper().strip()
-                          if current_raw and current_raw.strip() else None)
-        if requested == "ALL" or current_ticker == "ALL":
+        if _current_ticker and requested and requested != _current_ticker.upper():
             return (
-                "Refused: unscoped cross-company search is not "
-                "available; search must be scoped to one company ticker."
-            )
-        if current_ticker and requested and requested != current_ticker:
-            return (
-                f"Refused: this analysis is scoped to {current_ticker}; "
+                f"Refused: this analysis is scoped to {_current_ticker}; "
                 f"searching {requested} documents would break cross-company isolation."
             )
-        ticker_filter = requested or current_ticker
-        if not ticker_filter:
-            return (
-                "Refused: no company ticker scope for this search; "
-                "unscoped cross-company search is not available."
-            )
+        ticker_filter = requested or (_current_ticker.upper() if _current_ticker else None)
+        query_emb = None
+        try:
+            from backend.app.services.rag_service import get_embedding_model
+            query_emb = list(get_embedding_model().embed([query]))[0].tolist()
+        except Exception:
+            query_emb = None
+
         result = ChromaService.search_similar(
             query=query,
             ticker=ticker_filter,
-            n_results=5
+            n_results=5,
+            query_embedding=query_emb,
         )
 
         if not result.get("results"):
-            fallback_msg = (f"No documents found in ChromaDB for query: '{query}'"
-                            f" (ticker filter: {ticker_filter})")
+            fallback_msg = f"No documents found in ChromaDB for query: '{query}'"
+            if ticker_filter:
+                fallback_msg += f" (ticker filter: {ticker_filter})"
 
             # Fall back to SQLite-based RAG if ChromaDB is empty
             try:
@@ -208,9 +149,9 @@ def search_knowledge_base(query: str, ticker: str = "") -> str:
         for item in result["results"]:
             meta = item.get("metadata", {})
             status = str(meta.get("verification_status", "")).upper()
-            if status not in ("VERIFIED", "UNVERIFIED_UPLOAD"):
+            if status.startswith("QUARANTINED") or status == "SAMPLE":
                 continue
-            if str(meta.get("ticker", "")).upper() != ticker_filter:
+            if ticker_filter and str(meta.get("ticker", "")).upper() != ticker_filter:
                 continue
             lines.append(f"Rank {item['rank']}: {meta.get('title', item['id'])}")
             lines.append(f"  Ticker: {meta.get('ticker', 'N/A')} | Doc Type: {meta.get('doc_type', 'N/A')}")

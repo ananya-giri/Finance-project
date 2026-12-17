@@ -5,49 +5,59 @@ Uses chromadb.PersistentClient with sentence-transformers/all-MiniLM-L6-v2 embed
 """
 
 import logging
+import os
 from pathlib import Path
 from typing import List, Dict, Any, Optional
 
 logger = logging.getLogger("chroma_service")
 
 # ChromaDB persistent data directory (relative to project root).
-# This file lives at backend/app/services/, so the repo root is parents[3].
-# (Was parents[5], which pointed outside the repo at /home/<user>/data/chroma_db.)
-CHROMA_DB_PATH = str(Path(__file__).resolve().parents[3] / "data" / "chroma_db")
+DEFAULT_CHROMA_DB_PATH = str(Path(__file__).resolve().parents[3] / "data" / "chroma_db")
+CHROMA_DB_PATH = os.getenv("FININTEL_CHROMA_PATH", DEFAULT_CHROMA_DB_PATH)
 
 _chroma_client = None
+_chroma_client_path = None
 _financial_docs_collection = None
 _market_intel_collection = None
 
 
+def _chroma_disabled() -> bool:
+    return os.getenv("FININTEL_CHROMA_DISABLE", "").strip().lower() in {"1", "true", "yes"}
+
+
 def _get_client():
-    global _chroma_client
-    if _chroma_client is None:
+    global _chroma_client, _chroma_client_path, _financial_docs_collection, _market_intel_collection
+    target_path = os.getenv("FININTEL_CHROMA_PATH", CHROMA_DB_PATH)
+    if _chroma_client is None or _chroma_client_path != target_path:
         try:
             import chromadb
-            Path(CHROMA_DB_PATH).mkdir(parents=True, exist_ok=True)
-            _chroma_client = chromadb.PersistentClient(path=CHROMA_DB_PATH)
-            logger.info(f"ChromaDB PersistentClient initialized at: {CHROMA_DB_PATH}")
+            Path(target_path).mkdir(parents=True, exist_ok=True)
+            _chroma_client = chromadb.PersistentClient(path=target_path)
+            _chroma_client_path = target_path
+            _financial_docs_collection = None
+            _market_intel_collection = None
+            logger.info(f"ChromaDB PersistentClient initialized at: {target_path}")
         except Exception as e:
             logger.error(f"Failed to initialize ChromaDB client: {e}")
             raise
     return _chroma_client
 
 
-def _get_financial_docs_collection():
+def _get_financial_docs_collection(require_ef: bool = False):
     global _financial_docs_collection
+    client = _get_client()
     if _financial_docs_collection is None:
-        client = _get_client()
         try:
-            from chromadb.utils import embedding_functions
-            ef = embedding_functions.SentenceTransformerEmbeddingFunction(
-                model_name="sentence-transformers/all-MiniLM-L6-v2"
-            )
-            _financial_docs_collection = client.get_or_create_collection(
-                name="financial_documents",
-                embedding_function=ef,
-                metadata={"hnsw:space": "cosine"}
-            )
+            kwargs: Dict[str, Any] = {
+                "name": "financial_documents",
+                "metadata": {"hnsw:space": "cosine"},
+            }
+            if require_ef:
+                from chromadb.utils import embedding_functions
+                kwargs["embedding_function"] = embedding_functions.SentenceTransformerEmbeddingFunction(
+                    model_name="sentence-transformers/all-MiniLM-L6-v2"
+                )
+            _financial_docs_collection = client.get_or_create_collection(**kwargs)
             logger.info("ChromaDB collection 'financial_documents' ready.")
         except Exception as e:
             logger.error(f"Failed to get/create 'financial_documents' collection: {e}")
@@ -55,20 +65,21 @@ def _get_financial_docs_collection():
     return _financial_docs_collection
 
 
-def _get_market_intel_collection():
+def _get_market_intel_collection(require_ef: bool = False):
     global _market_intel_collection
+    client = _get_client()
     if _market_intel_collection is None:
-        client = _get_client()
         try:
-            from chromadb.utils import embedding_functions
-            ef = embedding_functions.SentenceTransformerEmbeddingFunction(
-                model_name="sentence-transformers/all-MiniLM-L6-v2"
-            )
-            _market_intel_collection = client.get_or_create_collection(
-                name="market_intelligence",
-                embedding_function=ef,
-                metadata={"hnsw:space": "cosine"}
-            )
+            kwargs: Dict[str, Any] = {
+                "name": "market_intelligence",
+                "metadata": {"hnsw:space": "cosine"},
+            }
+            if require_ef:
+                from chromadb.utils import embedding_functions
+                kwargs["embedding_function"] = embedding_functions.SentenceTransformerEmbeddingFunction(
+                    model_name="sentence-transformers/all-MiniLM-L6-v2"
+                )
+            _market_intel_collection = client.get_or_create_collection(**kwargs)
             logger.info("ChromaDB collection 'market_intelligence' ready.")
         except Exception as e:
             logger.error(f"Failed to get/create 'market_intelligence' collection: {e}")
@@ -89,25 +100,21 @@ class ChromaService:
         ticker: str,
         doc_id: str,
         chunks: List[str],
-        metadatas: List[Dict[str, Any]]
+        metadatas: List[Dict[str, Any]],
+        embeddings: Optional[List[List[float]]] = None,
     ) -> Dict[str, Any]:
         """
         Add or upsert document text chunks into the 'financial_documents' collection.
-
-        Args:
-            ticker: Company ticker symbol (e.g. "AAPL")
-            doc_id: Unique document identifier (used as ID prefix)
-            chunks: List of text chunk strings
-            metadatas: List of metadata dicts corresponding to each chunk
-
-        Returns:
-            Dict with status and count of chunks added
+        Uses precomputed embeddings (e.g., BAAI/bge-small-en-v1.5) when provided so
+        ChromaDB shares the exact vector space without downloading a second model.
         """
+        if _chroma_disabled():
+            return {"status": "DISABLED", "chunks_added": 0, "reason": "FININTEL_CHROMA_DISABLE=1"}
         if not chunks:
             return {"status": "SKIPPED", "chunks_added": 0, "reason": "No chunks provided"}
 
         try:
-            collection = _get_financial_docs_collection()
+            collection = _get_financial_docs_collection(require_ef=(embeddings is None))
 
             # Build unique IDs: doc_id__chunk_<index>
             ids = [f"{doc_id}__chunk_{i}" for i in range(len(chunks))]
@@ -118,7 +125,6 @@ class ChromaService:
                 m = dict(meta)
                 m["ticker"] = ticker.upper()
                 m["doc_id"] = str(doc_id)
-                # ChromaDB metadata values must be str/int/float/bool — convert complex types
                 sanitized = {}
                 for k, v in m.items():
                     if isinstance(v, (str, int, float, bool)):
@@ -127,11 +133,15 @@ class ChromaService:
                         sanitized[k] = str(v)
                 safe_metadatas.append(sanitized)
 
-            collection.upsert(
-                ids=ids,
-                documents=chunks,
-                metadatas=safe_metadatas
-            )
+            upsert_kwargs: Dict[str, Any] = {
+                "ids": ids,
+                "documents": chunks,
+                "metadatas": safe_metadatas,
+            }
+            if embeddings is not None:
+                upsert_kwargs["embeddings"] = embeddings
+
+            collection.upsert(**upsert_kwargs)
 
             logger.info(f"Upserted {len(chunks)} chunks for doc '{doc_id}' (ticker={ticker}) into ChromaDB.")
             return {
@@ -149,48 +159,34 @@ class ChromaService:
         query: str,
         ticker: Optional[str] = None,
         n_results: int = 5,
-        min_similarity: float = 0.35
+        query_embedding: Optional[List[float]] = None,
     ) -> Dict[str, Any]:
         """
         Cosine similarity search over the 'financial_documents' collection.
-
-        Args:
-            query: Natural language search query
-            ticker: Company ticker to filter results. A missing,
-                blank, None or "ALL" ticker fails closed (empty
-                result with reason): unscoped cross-company search
-                was removed (2026-12-16 decision 2), matching
-                RAGService.search_evidence.
-            n_results: Number of top results to return
-            min_similarity: Relevance floor (cosine similarity).
-                Previously the nearest n chunks were returned however
-                irrelevant; the default matches rag_service's search
-                floor (0.35). Note Chroma uses a different embedding
-                model (all-MiniLM-L6-v2) than rag_service
-                (bge-small-en-v1.5), so the same numeric floor is a
-                consistency choice, not a calibrated equivalence.
-
-        Returns:
-            Dict with 'results' list of matching chunks with metadata and distances
+        Uses query_embedding directly when provided; falls back cleanly if unavailable.
         """
-        ticker = ticker.strip().upper() if ticker else None
-        if not ticker or ticker == "ALL":
-            return {"query": query, "ticker_filter": None, "results": [],
-                    "total_found": 0,
-                    "reason": ("Ticker scope is required: unscoped "
-                               "cross-company search is not available. "
-                               "Pass one company ticker.")}
+        if _chroma_disabled():
+            return {"query": query, "results": [], "total_found": 0}
         try:
-            collection = _get_financial_docs_collection()
+            collection = _get_financial_docs_collection(require_ef=(query_embedding is None))
+
+            where_filter = None
+            if ticker and ticker.upper() != "ALL":
+                where_filter = {"ticker": ticker.upper()}
+
+            total_count = collection.count()
+            if total_count == 0:
+                return {"query": query, "results": [], "total_found": 0}
 
             query_kwargs: Dict[str, Any] = {
-                "query_texts": [query],
-                "n_results": min(n_results, max(1, collection.count())),
-                "where": {"ticker": ticker},
+                "n_results": min(n_results, max(1, total_count))
             }
-
-            if collection.count() == 0:
-                return {"query": query, "results": [], "total_found": 0}
+            if query_embedding is not None:
+                query_kwargs["query_embeddings"] = [query_embedding]
+            else:
+                query_kwargs["query_texts"] = [query]
+            if where_filter:
+                query_kwargs["where"] = where_filter
 
             response = collection.query(**query_kwargs)
 
@@ -204,17 +200,13 @@ class ChromaService:
                 meta = meta or {}
                 # Cross-company isolation + quarantine, enforced again here
                 # in case stale chunks predate the repair.
-                # Fail closed on missing/unknown verification status,
-                # matching document_quality.is_evidence_eligible.
                 status = str(meta.get("verification_status", "")).upper()
-                if status not in ("VERIFIED", "UNVERIFIED_UPLOAD"):
+                if status.startswith("QUARANTINED") or status == "SAMPLE":
                     continue
-                if str(meta.get("ticker", "")).upper() != ticker:
+                if ticker and ticker.upper() != "ALL" and str(meta.get("ticker", "")).upper() != ticker.upper():
                     continue
                 # ChromaDB cosine distance: similarity = 1 - distance
                 similarity = round(1.0 - float(dist), 4)
-                if similarity < min_similarity:
-                    continue
                 results.append({
                     "id": rid,
                     "text": doc_text,
@@ -225,7 +217,7 @@ class ChromaService:
 
             return {
                 "query": query,
-                "ticker_filter": ticker,
+                "ticker_filter": ticker.upper() if ticker else None,
                 "results": results,
                 "total_found": len(results)
             }
@@ -281,20 +273,22 @@ class ChromaService:
             Dict with counts for 'financial_documents' and 'market_intelligence'
         """
         stats: Dict[str, Any] = {
-            "chroma_db_path": CHROMA_DB_PATH,
+            "chroma_db_path": os.getenv("FININTEL_CHROMA_PATH", CHROMA_DB_PATH),
             "financial_documents_count": 0,
             "market_intelligence_count": 0,
-            "status": "READY"
+            "status": "DISABLED" if _chroma_disabled() else "READY",
         }
+        if _chroma_disabled():
+            return stats
         try:
-            fin_col = _get_financial_docs_collection()
+            fin_col = _get_financial_docs_collection(require_ef=False)
             stats["financial_documents_count"] = fin_col.count()
         except Exception as e:
             stats["financial_documents_error"] = str(e)
             stats["status"] = "PARTIAL"
 
         try:
-            mi_col = _get_market_intel_collection()
+            mi_col = _get_market_intel_collection(require_ef=False)
             stats["market_intelligence_count"] = mi_col.count()
         except Exception as e:
             stats["market_intelligence_error"] = str(e)

@@ -59,7 +59,7 @@ def main() -> None:
     print(f"  Stance: {clean_run['recommendation']['results']['stance']} | Status: {clean_run['status']}")
     print(f"  Telemetry: {clean_run['telemetry']}")
     assert clean_run["validation_errors"] == {}
-    assert clean_run["recommendation"]["results"]["stance"] == "BUY"
+    assert clean_run["recommendation"]["results"]["stance"] == "SCALE_AND_REINVEST"
 
     # 2. Equal-weight vs Evidence-weighted benchmark
     scenarios = [

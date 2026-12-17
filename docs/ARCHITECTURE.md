@@ -23,7 +23,14 @@ Rules that keep it clean:
 
 - The router validates and delegates; it contains no business logic.
 - Services never import the router or schemas; agents communicate through
-  `AgentContext` and persisted traces, not direct calls.
+  `AgentContext` and explicit `context_handoffs` / persisted traces,
+  not unlogged direct calls.
+- Recommendations target corporate financial performance improvement and
+  risk mitigation (margin, capital structure, cash conversion, ROIC,
+  supply-chain resilience) — never equity Buy/Sell/Hold trading calls.
+- Every run exposes its RAG retrieval lineage (`rag_pipeline`), step-by-step
+  `context_handoffs`, `scored_risks`, `performance_recommendations`, and
+  downloadable JSON/PDF reports (`reporting_service`).
 - Every external input (news, filings, indicators) is labelled with its
   source and verification state; sample/demo data is excluded by default.
 - Forecasts and explanations share one OOD guard: suppressed, never

@@ -1,6 +1,7 @@
 import logging
 from typing import Dict, Any, List, Optional
 from backend.app.services.agents.base_agent import BaseAgent, AgentContext, AgentResult, evidence_confidence
+from backend.app.services.performance_advisory import POSTURE_THRESHOLDS
 
 logger = logging.getLogger("explainability_agent")
 
@@ -40,7 +41,7 @@ class ExplainabilityAgent(BaseAgent):
         fc_data = context.get_shared("forecasting", {})
         recom_data = context.get_shared("recommendation", {})
 
-        stance = recom_data.get("strategic_stance", "HOLD")
+        stance = recom_data.get("performance_posture") or recom_data.get("strategic_stance", "STABILIZE_AND_OPTIMIZE")
         abstained = bool(recom_data.get("abstained")) or stance == "INSUFFICIENT_EVIDENCE"
         conviction = recom_data.get("conviction_index")
         components = recom_data.get("component_scores", {})
@@ -97,9 +98,8 @@ class ExplainabilityAgent(BaseAgent):
             if (conviction is not None and not abstained and present_weight > 0) else None
         )
 
-        # Computed counterfactuals from stance thresholds.
-        thresholds = [(80.0, "STRONG_BUY"), (68.0, "BUY"), (52.0, "HOLD"),
-                      (40.0, "REDUCE"), (0.0, "RISK_OFF")]
+        # Computed counterfactuals from corporate performance posture thresholds.
+        thresholds = [(thr, name) for thr, name, _ in POSTURE_THRESHOLDS]
         counterfactual_triggers = []
         if conviction is not None and not abstained:
             above = [(thr, name) for thr, name in thresholds if thr > conviction]
@@ -166,10 +166,10 @@ class ExplainabilityAgent(BaseAgent):
                  f"(ETF 1-year change), moat {moat.get('rating', 'unavailable')} "
                  f"({fmt(moat.get('score'))}/100 heuristic), industry score "
                  f"{fmt(components.get('industry_competitiveness'))}/100.")},
-            {"step": 5, "phase": "Synthesis & Final Stance Decision",
+            {"step": 5, "phase": "Performance Posture & Mitigation Synthesis",
              "reasoning": (
-                 f"Base-case growth {fmt(base_cagr, '%')}; weighted conviction "
-                 f"{fmt(conviction)}/100 gives stance '{stance.replace('_', ' ')}'. "
+                 f"Base-case growth {fmt(base_cagr, '%')}; weighted performance index "
+                 f"{fmt(conviction)}/100 yields posture '{stance.replace('_', ' ')}'. "
                  f"Attribution sums to {total_contribution:.1f} pts "
                  f"(faithfulness gap {faithfulness_gap}).")},
         ]
@@ -184,18 +184,19 @@ class ExplainabilityAgent(BaseAgent):
         top = factor_attribution[0] if factor_attribution else {}
         insights = [
             f"Primary Driver: {top.get('factor_name')} contributes {top.get('contribution_pts')} pts.",
-            f"Attribution faithfulness gap: {faithfulness_gap} pts (contributions sum to conviction).",
-            f"Stance '{stance.replace('_', ' ')}' at conviction {fmt(conviction)}/100; "
+            f"Attribution faithfulness gap: {faithfulness_gap} pts (contributions sum to performance index).",
+            f"Performance posture '{stance.replace('_', ' ')}' at index {fmt(conviction)}/100; "
             f"{len(counterfactual_triggers)} computed counterfactual threshold(s).",
         ]
         summary_text = (
             f"Explainability Agent decomposed {ticker}'s '{stance.replace('_', ' ')}' "
-            f"conviction ({fmt(conviction)}/100) into exact factor contributions "
-            f"(gap {faithfulness_gap} pts) with computed stance-flip counterfactuals."
+            f"performance index ({fmt(conviction)}/100) into exact factor contributions "
+            f"(gap {faithfulness_gap} pts) with computed posture-shift counterfactuals."
         )
         data_payload = {
             "ticker": ticker,
             "strategic_stance": stance,
+            "performance_posture": stance,
             "conviction_score": conviction,
             "factor_attribution": factor_attribution,
             "attribution_total_pts": round(total_contribution, 2),

@@ -80,6 +80,28 @@ def holding_remove(db, ticker: str) -> Dict[str, Any]:
     return {"available": True, "removed": ticker}
 
 
+def _normalize_legacy_stance(stance: Optional[str]) -> Optional[str]:
+    if not stance:
+        return None
+    upper = stance.upper().strip()
+    if upper == "INSUFFICIENT_EVIDENCE":
+        return upper
+    if upper in {"STRONG_BUY", "BUY", "HOLD", "REDUCE", "RISK_OFF", "SELL"}:
+        from backend.app.services.performance_advisory import (
+            map_signal_to_posture,
+        )
+        legacy_scores = {
+            "STRONG_BUY": 0.65,
+            "BUY": 0.35,
+            "HOLD": 0.0,
+            "REDUCE": -0.35,
+            "RISK_OFF": -0.35,
+            "SELL": -0.65,
+        }
+        return map_signal_to_posture(legacy_scores[upper])
+    return upper
+
+
 def _signal_snapshot(db, ticker: str) -> Dict[str, Any]:
     """Latest stance/conviction + sentiment for one ticker."""
     from backend.app.models.multi_agent import OrchestrationRun
@@ -95,7 +117,7 @@ def _signal_snapshot(db, ticker: str) -> Dict[str, Any]:
             .first()
         )
         if run:
-            snapshot["stance"] = run.consensus_stance
+            snapshot["stance"] = _normalize_legacy_stance(run.consensus_stance)
             snapshot["conviction"] = run.confidence_score
             snapshot["run_status"] = run.status
     except Exception:
@@ -166,8 +188,12 @@ def compare_companies(db, tickers: List[str]) -> Dict[str, Any]:
     from backend.app.models.structured_metrics import StructuredMetric
 
     rows = []
+    seen = set()
     for raw in tickers[:6]:
         ticker = _ticker(raw)
+        if not ticker or ticker in seen:
+            continue
+        seen.add(ticker)
         company = db.query(Company).filter(Company.ticker == ticker).first()
         latest = None
         if company:
@@ -178,19 +204,31 @@ def compare_companies(db, tickers: List[str]) -> Dict[str, Any]:
                 .order_by(StructuredMetric.period_end_date.desc())
                 .first()
             )
+            if not latest:
+                latest = (
+                    db.query(StructuredMetric)
+                    .filter(StructuredMetric.company_id == company.id)
+                    .order_by(StructuredMetric.period_end_date.desc())
+                    .first()
+                )
         rows.append({
             "ticker": ticker,
+            "ingested": company is not None,
             "name": company.name if company else None,
             "sector": company.sector if company else None,
             "latest_annual_period": latest.fiscal_period if latest else None,
             "revenue": latest.revenue if latest else None,
+            "ebitda": getattr(latest, "ebitda", None) if latest else None,
             "net_profit": latest.net_profit if latest else None,
+            "free_cash_flow": getattr(latest, "free_cash_flow", None) if latest else None,
             "operating_margin": latest.operating_margin if latest else None,
             "roe": getattr(latest, "roe", None) if latest else None,
+            "debt_ratio": getattr(latest, "debt_ratio", None) if latest else None,
+            "eps": getattr(latest, "eps", None) if latest else None,
             **_signal_snapshot(db, ticker),
         })
     return {"available": True, "companies": rows,
-            "note": "Missing values mean no stored data, not zero."}
+            "note": "Missing values mean no stored data or run yet, not zero."}
 
 
 def generate_report(db, ticker: str) -> Dict[str, Any]:

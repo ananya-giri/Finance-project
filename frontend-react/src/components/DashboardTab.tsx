@@ -122,11 +122,11 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
       color: 'from-emerald-500 to-teal-600',
     },
     {
-      label: 'Latest Agent Run',
-      value: latestRun ? `${latestRun.consensus_stance}` : 'none yet',
+      label: 'Latest Performance Posture',
+      value: latestRun ? `${latestRun.consensus_stance?.replace(/_/g, ' ')}` : 'none yet',
       sub: latestRun
-        ? `${latestRun.ticker} · conviction ${((latestRun.confidence_score ?? 0) * 100).toFixed(1)}% · ${latestRun.status}`
-        : 'run orchestration to populate',
+        ? `${latestRun.ticker} · health/quality ${((latestRun.confidence_score ?? 0) * 100).toFixed(1)}% · ${latestRun.status}`
+        : 'run RAG + agents to populate',
       icon: Bot,
       color: 'from-amber-500 to-orange-600',
     },
@@ -289,11 +289,11 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
             <p className="text-xs text-slate-500 mb-5">Access high-impact intelligence workflows</p>
             <div className="space-y-3">
               {[
-                { tab: 'orchestration', title: 'Multi-Agent Consensus', desc: 'Parallel agents, disagreement, adjusted conviction' },
+                { tab: 'evidence-agents', title: 'RAG + Evidence Agents', desc: 'Context handoffs, risk scoring, performance levers & JSON/PDF export' },
+                { tab: 'orchestration', title: 'Multi-Agent RAG Hub', desc: 'Specialist agents, RAG context passing, disagreement & attribution' },
+                { tab: 'recommendations', title: 'Performance Improvement', desc: 'How the company can improve financial performance & mitigate risks' },
                 { tab: 'scenarios', title: 'Shocks & Monte Carlo', desc: 'What-if scenarios with simulation percentiles' },
-                { tab: 'impact', title: 'Impact Assessment', desc: 'Quantified event impact on financials' },
-                { tab: 'explainability', title: 'SHAP Explainability', desc: 'Exact attribution and counterfactuals' },
-                { tab: 'chat', title: 'Multilingual Chat', desc: 'Ask in Hindi, Spanish, French, German and more' },
+                { tab: 'explainability', title: 'SHAP Explainability', desc: 'Exact attribution and posture-shift counterfactuals' },
               ].map((item) => (
                 <button
                   key={item.tab}

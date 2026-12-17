@@ -26,7 +26,9 @@ SUPPORTED_DOC_TYPES = {
     "ANNUAL_REPORT": "Annual Report",
     "QUARTERLY_REPORT": "Quarterly Report",
     "INVESTOR_PRESENTATION": "Investor Presentation",
-    "EARNINGS_CALL_TRANSCRIPT": "Earnings Call Transcript"
+    "EARNINGS_CALL_TRANSCRIPT": "Earnings Call Transcript",
+    "STATUS_REPORT": "Status Report",
+    "RISK_REPORT": "Risk Repository Report",
 }
 
 class DocumentIngestionService:
@@ -89,7 +91,9 @@ class DocumentIngestionService:
         # 1. Text extraction based on file extension
         if ext == ".pdf":
             extracted_text = DocumentIngestionService._extract_text_from_pdf(saved_file_path)
-        elif ext in [".txt", ".json", ".log"]:
+        elif ext == ".pptx":
+            extracted_text = DocumentIngestionService._extract_text_from_pptx(saved_file_path)
+        elif ext in [".txt", ".md", ".json", ".log"]:
             try:
                 extracted_text = file_bytes.decode("utf-8", errors="replace")
             except Exception:
@@ -317,13 +321,57 @@ class DocumentIngestionService:
         return parsed_dict, text_repr
 
     @staticmethod
+    def _extract_text_from_pptx(path: Path) -> str:
+        """Extract text from PowerPoint (.pptx) slides and notes without external deps."""
+        import re
+        import zipfile
+        import xml.etree.ElementTree as ET
+
+        slides_text = []
+        try:
+            with zipfile.ZipFile(path, "r") as zf:
+                slide_names = [
+                    n for n in zf.namelist()
+                    if re.fullmatch(r"ppt/slides/slide\d+\.xml", n)
+                ]
+                slide_names.sort(key=lambda n: int(re.search(r"(\d+)", Path(n).stem).group(1)))
+                for idx, slide_name in enumerate(slide_names, start=1):
+                    root = ET.fromstring(zf.read(slide_name))
+                    chunks = [
+                        elem.text.strip()
+                        for elem in root.iter()
+                        if elem.tag.endswith("}t") and elem.text and elem.text.strip()
+                    ]
+                    if chunks:
+                        slides_text.append(f"[Slide {idx}] " + " ".join(chunks))
+                note_names = [
+                    n for n in zf.namelist()
+                    if re.fullmatch(r"ppt/notesSlides/notesSlide\d+\.xml", n)
+                ]
+                note_names.sort(key=lambda n: int(re.search(r"(\d+)", Path(n).stem).group(1)))
+                for note_name in note_names:
+                    root = ET.fromstring(zf.read(note_name))
+                    chunks = [
+                        elem.text.strip()
+                        for elem in root.iter()
+                        if elem.tag.endswith("}t") and elem.text and elem.text.strip()
+                    ]
+                    if chunks:
+                        slides_text.append("[Speaker Notes] " + " ".join(chunks))
+        except Exception as e:
+            logger.error(f"Failed to extract text from PPTX: {e}")
+        return "\n\n".join(slides_text).strip()
+
+    @staticmethod
     def _guess_mime(ext: str) -> str:
         mapping = {
             ".pdf": "application/pdf",
+            ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
             ".csv": "text/csv",
             ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             ".xls": "application/vnd.ms-excel",
             ".txt": "text/plain",
+            ".md": "text/markdown",
             ".json": "application/json"
         }
         return mapping.get(ext, "application/octet-stream")

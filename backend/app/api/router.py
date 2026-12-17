@@ -1,4 +1,4 @@
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 from datetime import date
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Query
 from sqlalchemy.orm import Session
@@ -664,8 +664,9 @@ def run_orchestration(req: OrchestrationRunRequest, db: Session = Depends(get_db
         run_id=dossier.get("run_id", "unknown"),
         ticker=dossier.get("ticker", req.ticker),
         status=dossier.get("status", "COMPLETED"),
-        consensus_stance=dossier.get("consensus_stance", "HOLD"),
-        conviction_score=dossier.get("conviction_score", 75.0),
+        consensus_stance=dossier.get("consensus_stance", "INSUFFICIENT_EVIDENCE"),
+        performance_posture=dossier.get("performance_posture") or dossier.get("consensus_stance", "INSUFFICIENT_EVIDENCE"),
+        conviction_score=dossier.get("conviction_score", 0.0),
         total_execution_ms=dossier.get("total_execution_ms", 0),
         timestamp=dossier.get("timestamp", ""),
         executive_summary=dossier.get("executive_summary", ""),
@@ -674,6 +675,12 @@ def run_orchestration(req: OrchestrationRunRequest, db: Session = Depends(get_db
         telemetry=dossier.get("telemetry"),
         abstained=dossier.get("abstained"),
         phase1_parallel_ms=dossier.get("phase1_parallel_ms"),
+        rag_pipeline=dossier.get("rag_pipeline"),
+        context_handoffs=dossier.get("context_handoffs", []),
+        scored_risks=dossier.get("scored_risks", []),
+        performance_recommendations=dossier.get("performance_recommendations", []),
+        report_artifacts=dossier.get("report_artifacts"),
+        report_preview=dossier.get("report_preview"),
         inter_agent_messages=dossier.get("inter_agent_messages", []),
         orchestrator_metadata=dossier.get("orchestrator_metadata", {})
     )
@@ -1092,19 +1099,25 @@ class ImpactAssessmentRequest(_BaseModel):
     ticker: str
     include_sample: bool = False
     max_events: int = 50
+    refresh_live: bool = True
 
 
 @router.post("/impact-assessment/run")
 def run_impact_assessment(req: ImpactAssessmentRequest, db: Session = Depends(get_db)):
     """
-    Assess stored external events against one company and
-    quantify impact on revenue, EBITDA, profitability, costs, cash flow
-    and market share, with confidence and stated assumptions.
+    Collects optional live multi-source web events (SEC EDGAR, GDELT DOC 2.0,
+    Yahoo Finance RSS), filters off-target noise, and quantifies company-specific
+    impact across financial dimensions with temporal decay, FinBERT polarity,
+    cluster damping, and tanh saturation.
     """
     from backend.app.services.impact_assessment import ImpactAssessmentService
 
     result = ImpactAssessmentService.assess_company(
-        db, req.ticker, include_sample=req.include_sample, max_events=req.max_events
+        db,
+        req.ticker,
+        include_sample=req.include_sample,
+        max_events=req.max_events,
+        refresh_live=req.refresh_live,
     )
     if result.get("status") == "NOT_FOUND":
         raise HTTPException(status_code=404, detail=result.get("message", "ticker not found"))
@@ -1238,10 +1251,16 @@ def evidence_weighted_agents_endpoint(
     req: EvidenceAgentRequest,
     db: Session = Depends(get_db),
 ):
-    """Roadmap Phase 4 evidence-weighted supervisor with abstention and telemetry."""
+    """Roadmap Phase 4 evidence-weighted supervisor with RAG context handoffs,
+    scored risks, performance improvement recommendations, and JSON/PDF reporting.
+    """
     from backend.app.services.evidence_agents import EvidenceSupervisor, persist_evidence_run
 
-    result = EvidenceSupervisor().run(ticker, query=req.query, features=req.features)
+    try:
+        rag_status = RAGService.get_rag_status(db)
+    except Exception:
+        rag_status = None
+    result = EvidenceSupervisor(db=db).run(ticker, query=req.query, features=req.features, rag_status=rag_status)
     persist_evidence_run(db, result)
     return result
 
@@ -1357,3 +1376,47 @@ def report_endpoint(ticker: str, db: Session = Depends(get_db)):
     from backend.app.services.portfolio_service import generate_report
 
     return generate_report(db, ticker)
+
+
+def _load_run_report_json(run_id: str, db: Session) -> Dict[str, Any]:
+    from backend.app.services.reporting_service import build_json_report
+
+    run = db.query(OrchestrationRun).filter(OrchestrationRun.run_id == run_id).first()
+    if not run:
+        raise HTTPException(status_code=404, detail=f"Multi-agent run '{run_id}' not found.")
+    try:
+        dossier = json.loads(run.full_dossier_json)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Stored run dossier unreadable: {exc}") from exc
+    return build_json_report(dossier)
+
+
+@router.get("/reports/multi-agent/{run_id}/json")
+def export_multi_agent_report_json(run_id: str, db: Session = Depends(get_db)):
+    """Download structured JSON Corporate Financial Risk & Performance Improvement Report."""
+    from fastapi.responses import Response
+
+    report_json = _load_run_report_json(run_id, db)
+    ticker = report_json.get("report_metadata", {}).get("ticker", "REPORT")
+    payload = json.dumps(report_json, indent=2, default=str)
+    return Response(
+        content=payload,
+        media_type="application/json",
+        headers={"Content-Disposition": f'attachment; filename="FinIntel_{ticker}_{run_id}.json"'},
+    )
+
+
+@router.get("/reports/multi-agent/{run_id}/pdf")
+def export_multi_agent_report_pdf(run_id: str, db: Session = Depends(get_db)):
+    """Download formatted PDF Corporate Financial Risk & Performance Improvement Report."""
+    from fastapi.responses import Response
+    from backend.app.services.reporting_service import build_pdf_report
+
+    report_json = _load_run_report_json(run_id, db)
+    ticker = report_json.get("report_metadata", {}).get("ticker", "REPORT")
+    pdf_bytes = build_pdf_report(report_json)
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="FinIntel_{ticker}_{run_id}.pdf"'},
+    )
