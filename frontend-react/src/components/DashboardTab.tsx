@@ -87,7 +87,7 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
           setLatestRun(runs.value.find((r: any) => r.ticker === selectedTicker) || runs.value[0] || null);
         }
         if (crew.status === 'fulfilled') setCrewAi(crew.value);
-      } catch (err) {
+      } catch {
         if (!cancelled) setLoadError('Could not load live status from the backend.');
       }
     };
@@ -207,9 +207,9 @@ export const DashboardTab: React.FC<DashboardTabProps> = ({
               Suppressed: live inputs are out of the training distribution. No number is
               shown rather than an unreliable one.
             </p>
-          ) : mlForecast?.predicted_growth_pct != null ? (
+          ) : mlForecast?.predicted_net_income_growth_pct != null ? (
             <p className="text-xs text-slate-700">
-              Predicted next-quarter profit growth {mlForecast.predicted_net_income_growth_pct.toFixed(1)}%.
+              Predicted next-quarter profit growth {Number(mlForecast.predicted_net_income_growth_pct).toFixed(1)}%.
             </p>
           ) : (
             <p className="text-xs text-slate-500">

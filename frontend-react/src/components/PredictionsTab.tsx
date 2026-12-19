@@ -1,16 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { runPrediction, retrainPredictions, getMlForecast } from '../services/api';
-import { LineChart, Play, RefreshCw, Award, CheckCircle, BarChart2 } from 'lucide-react';
-import {
-  LineChart as RechartsLineChart,
-  Line,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  Legend
-} from 'recharts';
+import { LineChart, Play, RefreshCw, Award, CheckCircle } from 'lucide-react';
 
 interface PredictionsTabProps {
   selectedTicker: string;

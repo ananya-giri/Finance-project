@@ -21,8 +21,15 @@ export interface Company {
   ticker: string;
   name?: string;
   sector?: string;
+  industry?: string;
   country?: string;
   currency?: string;
+  years_of_data_available?: number;
+  has_five_year_history?: boolean;
+  latest_fiscal_year?: number;
+  latest_fiscal_period?: string;
+  last_synced_at?: string;
+  auto_sync_enabled?: boolean;
   data_points_count?: number;
   earliest_date?: string;
   latest_date?: string;
@@ -30,11 +37,17 @@ export interface Company {
 
 export interface DocumentItem {
   id: number;
+  ticker?: string;
+  title?: string;
+  fiscal_period?: string;
   file_name: string;
   doc_type?: string;
+  uploaded_at?: string;
   upload_timestamp?: string;
   chunk_count?: number;
   file_hash?: string;
+  content_snippet?: string;
+  metadata_json?: string;
   snippet?: string;
 }
 

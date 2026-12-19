@@ -2,6 +2,64 @@ from datetime import datetime, date
 from typing import List, Optional, Dict, Any
 from pydantic import BaseModel, Field, field_validator
 
+from backend.app.security import is_safe_http_url, normalize_ticker
+
+
+def _validate_ticker_field(v: str) -> str:
+    return normalize_ticker(v)
+
+
+def _validate_optional_url(v: Optional[str]) -> Optional[str]:
+    if v is None or not str(v).strip():
+        return None
+    cleaned = str(v).strip()
+    if not is_safe_http_url(cleaned):
+        raise ValueError("source_url must be a valid http:// or https:// URL.")
+    return cleaned
+
+
+# ============================================================================
+# Authentication & Session Schemas
+# ============================================================================
+
+class AuthRegisterRequest(BaseModel):
+    username: str = Field(..., min_length=3, max_length=64)
+    password: str = Field(..., min_length=8, max_length=128)
+    email: Optional[str] = Field(None, max_length=254)
+    role: Optional[str] = Field(None, description="viewer, analyst, or admin (bootstrap user defaults to admin; subsequent users default to analyst)")
+
+
+class AuthLoginRequest(BaseModel):
+    username: str = Field(..., min_length=1, max_length=64)
+    password: str = Field(..., min_length=1, max_length=128)
+
+
+class AuthUserResponse(BaseModel):
+    id: int
+    username: str
+    email: Optional[str] = None
+    role: str
+    is_active: bool
+    created_at: datetime
+    last_login_at: Optional[datetime] = None
+
+    class Config:
+        from_attributes = True
+
+
+class AuthTokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    expires_in_minutes: int
+    user: AuthUserResponse
+
+
+class AuthStatusResponse(BaseModel):
+    auth_required: bool
+    authenticated: bool
+    user: Optional[AuthUserResponse] = None
+    bootstrap_available: bool = False
+
 class CompanyResponse(BaseModel):
     id: int
     ticker: str
@@ -22,13 +80,69 @@ class CompanyResponse(BaseModel):
 
 
 # ============================================================================
-# Explainable AI & SHAP Schemas
+# Consolidated Endpoint Request Schemas
 # ============================================================================
+
+class ImpactAssessmentRequest(BaseModel):
+    ticker: str = Field(..., description="Target company ticker")
+    include_sample: bool = False
+    max_events: int = Field(50, ge=1, le=200)
+
+    _validate_ticker = field_validator("ticker")(_validate_ticker_field)
+
+
+class ChatRequest(BaseModel):
+    message: str = Field(..., min_length=1, max_length=4000)
+    ticker: Optional[str] = None
+    language: Optional[str] = Field(None, max_length=32)
+
+    @field_validator("ticker")
+    @classmethod
+    def _opt_ticker(cls, v: Optional[str]) -> Optional[str]:
+        if v is None or not str(v).strip():
+            return None
+        return normalize_ticker(v)
+
+
+class RepairRequest(BaseModel):
+    apply: bool = False
+    index: bool = False
+    sec_tickers: List[str] = Field(default_factory=list, max_length=25)
+
+    @field_validator("sec_tickers")
+    @classmethod
+    def _norm_sec_tickers(cls, v: List[str]) -> List[str]:
+        return [normalize_ticker(t) for t in v]
+
+
+class EvidenceAgentRequest(BaseModel):
+    query: Optional[str] = Field(None, max_length=2000)
+    features: Optional[Dict[str, Any]] = None
+
+
+class Phase3PredictionRequest(BaseModel):
+    features: Dict[str, Any]
+
+
+class WatchlistRequest(BaseModel):
+    ticker: str
+    note: Optional[str] = Field(None, max_length=500)
+
+    _validate_ticker = field_validator("ticker")(_validate_ticker_field)
+
+
+class HoldingRequest(BaseModel):
+    ticker: str
+    weight_pct: float = Field(..., gt=0.0, le=100.0)
+
+    _validate_ticker = field_validator("ticker")(_validate_ticker_field)
 
 class PredictionExplainRequest(BaseModel):
     ticker: str = Field(..., description="Target ticker symbol (e.g. AAPL, TSLA)")
     forecast_type: str = Field("REVENUE", description="REVENUE, EBITDA, PROFIT, CASH_FLOW, DEMAND")
     horizon: str = Field("ANNUAL", description="QUARTERLY, ANNUAL, THREE_YEAR, FIVE_YEAR")
+
+    _validate_ticker = field_validator("ticker")(_validate_ticker_field)
 
 class ShapFeatureItem(BaseModel):
     feature: str
@@ -94,6 +208,8 @@ class PredictionRunRequest(BaseModel):
     forecast_type: str = "REVENUE"  # REVENUE, EBITDA, PROFIT, CASH_FLOW, DEMAND
     horizon: str = "ANNUAL"         # QUARTERLY, ANNUAL, THREE_YEAR, FIVE_YEAR
 
+    _validate_ticker = field_validator("ticker")(_validate_ticker_field)
+
 class ModelPerformance(BaseModel):
     model: str
     rmse: Optional[float] = None
@@ -131,6 +247,8 @@ class PredictionRunResponse(BaseModel):
 class RetrainRequest(BaseModel):
     ticker: str
 
+    _validate_ticker = field_validator("ticker")(_validate_ticker_field)
+
 class PredictionHistoryItem(BaseModel):
     run_id: str
     ticker: str
@@ -154,12 +272,16 @@ class ScenarioRunRequest(BaseModel):
     scenario_type: str = Field(..., description="CURRENCY_FLUCTUATION, TARIFF_INCREASE, INTEREST_RATE_CHANGE, SUPPLY_CHAIN_DISRUPTION, MARKET_DOWNTURN")
     parameters: Optional[Dict[str, Any]] = Field(default_factory=dict, description="Scenario-specific shock parameters")
 
+    _validate_ticker = field_validator("ticker")(_validate_ticker_field)
+
 class MonteCarloRequest(BaseModel):
     ticker: str
-    quarters: int = 12
-    paths: int = 10000
-    shock_revenue_pct: float = 0.0
+    quarters: int = Field(12, ge=1, le=40)
+    paths: int = Field(10000, ge=100, le=50000)
+    shock_revenue_pct: float = Field(0.0, ge=-0.95, le=2.0)
     seed: int = 42
+
+    _validate_ticker = field_validator("ticker")(_validate_ticker_field)
 
 
 class MetricShockItem(BaseModel):
@@ -215,6 +337,8 @@ class RecommendationGenerateRequest(BaseModel):
     ticker: str = Field(..., description="Target company ticker, e.g. AAPL, TSLA, TCS")
     parameters: Optional[Dict[str, Any]] = Field(default_factory=dict, description="Optional strategic focus constraints")
 
+    _validate_ticker = field_validator("ticker")(_validate_ticker_field)
+
 class RecommendationItem(BaseModel):
     id: str
     category: str
@@ -254,7 +378,9 @@ class RecommendationHistoryItem(BaseModel):
 
 class IngestHistoryRequest(BaseModel):
     ticker: str = Field(..., description="Stock ticker symbol, e.g. AAPL, MSFT, TSLA")
-    minimum_years: int = Field(5, description="Minimum historical years to ingest")
+    minimum_years: int = Field(5, ge=1, le=20, description="Minimum historical years to ingest")
+
+    _validate_ticker = field_validator("ticker")(_validate_ticker_field)
 
 class StructuredMetricItem(BaseModel):
     id: int
@@ -299,8 +425,62 @@ class DocumentItem(BaseModel):
 
 
 # ============================================================================
-# Explainable AI & SHAP Schemas
+# Consolidated Endpoint Request Schemas
 # ============================================================================
+
+class ImpactAssessmentRequest(BaseModel):
+    ticker: str = Field(..., description="Target company ticker")
+    include_sample: bool = False
+    max_events: int = Field(50, ge=1, le=200)
+
+    _validate_ticker = field_validator("ticker")(_validate_ticker_field)
+
+
+class ChatRequest(BaseModel):
+    message: str = Field(..., min_length=1, max_length=4000)
+    ticker: Optional[str] = None
+    language: Optional[str] = Field(None, max_length=32)
+
+    @field_validator("ticker")
+    @classmethod
+    def _opt_ticker(cls, v: Optional[str]) -> Optional[str]:
+        if v is None or not str(v).strip():
+            return None
+        return normalize_ticker(v)
+
+
+class RepairRequest(BaseModel):
+    apply: bool = False
+    index: bool = False
+    sec_tickers: List[str] = Field(default_factory=list, max_length=25)
+
+    @field_validator("sec_tickers")
+    @classmethod
+    def _norm_sec_tickers(cls, v: List[str]) -> List[str]:
+        return [normalize_ticker(t) for t in v]
+
+
+class EvidenceAgentRequest(BaseModel):
+    query: Optional[str] = Field(None, max_length=2000)
+    features: Optional[Dict[str, Any]] = None
+
+
+class Phase3PredictionRequest(BaseModel):
+    features: Dict[str, Any]
+
+
+class WatchlistRequest(BaseModel):
+    ticker: str
+    note: Optional[str] = Field(None, max_length=500)
+
+    _validate_ticker = field_validator("ticker")(_validate_ticker_field)
+
+
+class HoldingRequest(BaseModel):
+    ticker: str
+    weight_pct: float = Field(..., gt=0.0, le=100.0)
+
+    _validate_ticker = field_validator("ticker")(_validate_ticker_field)
 
 class UpdateLogItem(BaseModel):
     id: int
@@ -317,8 +497,62 @@ class UpdateLogItem(BaseModel):
 
 
 # ============================================================================
-# Explainable AI & SHAP Schemas
+# Consolidated Endpoint Request Schemas
 # ============================================================================
+
+class ImpactAssessmentRequest(BaseModel):
+    ticker: str = Field(..., description="Target company ticker")
+    include_sample: bool = False
+    max_events: int = Field(50, ge=1, le=200)
+
+    _validate_ticker = field_validator("ticker")(_validate_ticker_field)
+
+
+class ChatRequest(BaseModel):
+    message: str = Field(..., min_length=1, max_length=4000)
+    ticker: Optional[str] = None
+    language: Optional[str] = Field(None, max_length=32)
+
+    @field_validator("ticker")
+    @classmethod
+    def _opt_ticker(cls, v: Optional[str]) -> Optional[str]:
+        if v is None or not str(v).strip():
+            return None
+        return normalize_ticker(v)
+
+
+class RepairRequest(BaseModel):
+    apply: bool = False
+    index: bool = False
+    sec_tickers: List[str] = Field(default_factory=list, max_length=25)
+
+    @field_validator("sec_tickers")
+    @classmethod
+    def _norm_sec_tickers(cls, v: List[str]) -> List[str]:
+        return [normalize_ticker(t) for t in v]
+
+
+class EvidenceAgentRequest(BaseModel):
+    query: Optional[str] = Field(None, max_length=2000)
+    features: Optional[Dict[str, Any]] = None
+
+
+class Phase3PredictionRequest(BaseModel):
+    features: Dict[str, Any]
+
+
+class WatchlistRequest(BaseModel):
+    ticker: str
+    note: Optional[str] = Field(None, max_length=500)
+
+    _validate_ticker = field_validator("ticker")(_validate_ticker_field)
+
+
+class HoldingRequest(BaseModel):
+    ticker: str
+    weight_pct: float = Field(..., gt=0.0, le=100.0)
+
+    _validate_ticker = field_validator("ticker")(_validate_ticker_field)
 
 class SchedulerStatusResponse(BaseModel):
     scheduler_active: bool
@@ -352,8 +586,62 @@ class EconomicIndicatorItem(BaseModel):
 
 
 # ============================================================================
-# Explainable AI & SHAP Schemas
+# Consolidated Endpoint Request Schemas
 # ============================================================================
+
+class ImpactAssessmentRequest(BaseModel):
+    ticker: str = Field(..., description="Target company ticker")
+    include_sample: bool = False
+    max_events: int = Field(50, ge=1, le=200)
+
+    _validate_ticker = field_validator("ticker")(_validate_ticker_field)
+
+
+class ChatRequest(BaseModel):
+    message: str = Field(..., min_length=1, max_length=4000)
+    ticker: Optional[str] = None
+    language: Optional[str] = Field(None, max_length=32)
+
+    @field_validator("ticker")
+    @classmethod
+    def _opt_ticker(cls, v: Optional[str]) -> Optional[str]:
+        if v is None or not str(v).strip():
+            return None
+        return normalize_ticker(v)
+
+
+class RepairRequest(BaseModel):
+    apply: bool = False
+    index: bool = False
+    sec_tickers: List[str] = Field(default_factory=list, max_length=25)
+
+    @field_validator("sec_tickers")
+    @classmethod
+    def _norm_sec_tickers(cls, v: List[str]) -> List[str]:
+        return [normalize_ticker(t) for t in v]
+
+
+class EvidenceAgentRequest(BaseModel):
+    query: Optional[str] = Field(None, max_length=2000)
+    features: Optional[Dict[str, Any]] = None
+
+
+class Phase3PredictionRequest(BaseModel):
+    features: Dict[str, Any]
+
+
+class WatchlistRequest(BaseModel):
+    ticker: str
+    note: Optional[str] = Field(None, max_length=500)
+
+    _validate_ticker = field_validator("ticker")(_validate_ticker_field)
+
+
+class HoldingRequest(BaseModel):
+    ticker: str
+    weight_pct: float = Field(..., gt=0.0, le=100.0)
+
+    _validate_ticker = field_validator("ticker")(_validate_ticker_field)
 
 class MarketEventItem(BaseModel):
     id: int
@@ -378,23 +666,79 @@ class MarketEventItem(BaseModel):
 
 
 # ============================================================================
-# Explainable AI & SHAP Schemas
+# Consolidated Endpoint Request Schemas
 # ============================================================================
 
+class ImpactAssessmentRequest(BaseModel):
+    ticker: str = Field(..., description="Target company ticker")
+    include_sample: bool = False
+    max_events: int = Field(50, ge=1, le=200)
+
+    _validate_ticker = field_validator("ticker")(_validate_ticker_field)
+
+
+class ChatRequest(BaseModel):
+    message: str = Field(..., min_length=1, max_length=4000)
+    ticker: Optional[str] = None
+    language: Optional[str] = Field(None, max_length=32)
+
+    @field_validator("ticker")
+    @classmethod
+    def _opt_ticker(cls, v: Optional[str]) -> Optional[str]:
+        if v is None or not str(v).strip():
+            return None
+        return normalize_ticker(v)
+
+
+class RepairRequest(BaseModel):
+    apply: bool = False
+    index: bool = False
+    sec_tickers: List[str] = Field(default_factory=list, max_length=25)
+
+    @field_validator("sec_tickers")
+    @classmethod
+    def _norm_sec_tickers(cls, v: List[str]) -> List[str]:
+        return [normalize_ticker(t) for t in v]
+
+
+class EvidenceAgentRequest(BaseModel):
+    query: Optional[str] = Field(None, max_length=2000)
+    features: Optional[Dict[str, Any]] = None
+
+
+class Phase3PredictionRequest(BaseModel):
+    features: Dict[str, Any]
+
+
+class WatchlistRequest(BaseModel):
+    ticker: str
+    note: Optional[str] = Field(None, max_length=500)
+
+    _validate_ticker = field_validator("ticker")(_validate_ticker_field)
+
+
+class HoldingRequest(BaseModel):
+    ticker: str
+    weight_pct: float = Field(..., gt=0.0, le=100.0)
+
+    _validate_ticker = field_validator("ticker")(_validate_ticker_field)
+
 class CreateMarketEventRequest(BaseModel):
-    title: str
-    summary: str
+    title: str = Field(..., min_length=1, max_length=300)
+    summary: str = Field(..., min_length=1, max_length=5000)
     event_type: str = Field(..., description="TARIFF_CHANGE, TRADE_RESTRICTION, SANCTION, IMPORT_EXPORT_CURB, TAX_POLICY, GOVERNMENT_REGULATION, NEWS_ARTICLE, MARKET_REPORT")
     impact_category: Optional[str] = Field(None, description="FINANCIAL, REGULATORY, POLITICAL, ENVIRONMENTAL, SUPPLY_CHAIN, COMPETITIVE (leave empty for auto-classification)")
     severity: Optional[str] = "MEDIUM"
     sentiment: Optional[str] = "NEUTRAL"
-    source: Optional[str] = "Intelligence Network"
+    source: Optional[str] = Field("Intelligence Network", max_length=200)
     source_url: Optional[str] = None
     affected_sectors: Optional[List[str]] = []
     affected_tickers: Optional[List[str]] = []
 
+    _validate_source_url = field_validator("source_url")(_validate_optional_url)
+
 class ClassifyEventRequest(BaseModel):
-    text: str = Field(..., description="Headline, policy draft, news article, or regulatory memo")
+    text: str = Field(..., min_length=1, max_length=10000, description="Headline, policy draft, news article, or regulatory memo")
 
 class ClassifyEventResponse(BaseModel):
     title: str
@@ -447,9 +791,9 @@ class RAGSearchRequest(BaseModel):
     fiscal_period: Optional[str] = Field(None, description="Filter by fiscal period (e.g. 2024-FY, 2024-Q4)")
     industry: Optional[str] = Field(None, description="Filter by company industry")
     geography: Optional[str] = Field(None, description="Filter by geography/country")
-    min_confidence: Optional[float] = Field(None, description="Minimum metadata confidence score (0.0 - 1.0)")
-    min_similarity: Optional[float] = Field(0.35, description="Minimum cosine similarity threshold (default 0.35)")
-    top_k: Optional[int] = Field(5, description="Maximum number of distinct evidence passages")
+    min_confidence: Optional[float] = Field(None, ge=0.0, le=1.0, description="Minimum metadata confidence score (0.0 - 1.0)")
+    min_similarity: Optional[float] = Field(0.35, ge=0.0, le=1.0, description="Minimum cosine similarity threshold (default 0.35)")
+    top_k: Optional[int] = Field(5, ge=1, le=50, description="Maximum number of distinct evidence passages")
 
 class EvidenceItem(BaseModel):
     chunk_id: int
@@ -505,9 +849,9 @@ class RAGRecommendRequest(BaseModel):
     fiscal_period: Optional[str] = Field(None, description="Target fiscal period filter")
     industry: Optional[str] = Field(None, description="Target industry filter")
     geography: Optional[str] = Field(None, description="Target geography filter")
-    min_confidence: Optional[float] = Field(None, description="Minimum metadata confidence score (0.0 - 1.0)")
-    min_similarity: Optional[float] = Field(0.68, description="Citation/grounding similarity threshold applied after search-floor retrieval (default 0.68)")
-    top_k: Optional[int] = Field(5, description="Maximum evidence items to synthesize (matches /rag/search depth)")
+    min_confidence: Optional[float] = Field(None, ge=0.0, le=1.0, description="Minimum metadata confidence score (0.0 - 1.0)")
+    min_similarity: Optional[float] = Field(0.68, ge=0.0, le=1.0, description="Citation/grounding similarity threshold applied after search-floor retrieval (default 0.68)")
+    top_k: Optional[int] = Field(5, ge=1, le=50, description="Maximum evidence items to synthesize (matches /rag/search depth)")
 
 class RAGRecommendResponse(BaseModel):
     status: str
@@ -573,6 +917,8 @@ class AgentRunRequest(BaseModel):
     ticker: str = Field(..., description="Target company ticker, e.g. AAPL, TSLA, TCS")
     parameters: Optional[Dict[str, Any]] = Field(default_factory=dict, description="Optional custom parameters for the agent")
 
+    _validate_ticker = field_validator("ticker")(_validate_ticker_field)
+
 class AgentResultResponse(BaseModel):
     agent_id: str
     agent_name: str
@@ -587,6 +933,8 @@ class AgentResultResponse(BaseModel):
 class OrchestrationRunRequest(BaseModel):
     ticker: str = Field(..., description="Target ticker symbol to orchestrate across all specialized agents")
     parameters: Optional[Dict[str, Any]] = Field(default_factory=dict, description="Optional parameters for the orchestrated run")
+
+    _validate_ticker = field_validator("ticker")(_validate_ticker_field)
 
 class OrchestrationRunResponse(BaseModel):
     run_id: str
@@ -622,5 +970,59 @@ class OrchestrationHistoryItem(BaseModel):
 
 
 # ============================================================================
-# Explainable AI & SHAP Schemas
+# Consolidated Endpoint Request Schemas
 # ============================================================================
+
+class ImpactAssessmentRequest(BaseModel):
+    ticker: str = Field(..., description="Target company ticker")
+    include_sample: bool = False
+    max_events: int = Field(50, ge=1, le=200)
+
+    _validate_ticker = field_validator("ticker")(_validate_ticker_field)
+
+
+class ChatRequest(BaseModel):
+    message: str = Field(..., min_length=1, max_length=4000)
+    ticker: Optional[str] = None
+    language: Optional[str] = Field(None, max_length=32)
+
+    @field_validator("ticker")
+    @classmethod
+    def _opt_ticker(cls, v: Optional[str]) -> Optional[str]:
+        if v is None or not str(v).strip():
+            return None
+        return normalize_ticker(v)
+
+
+class RepairRequest(BaseModel):
+    apply: bool = False
+    index: bool = False
+    sec_tickers: List[str] = Field(default_factory=list, max_length=25)
+
+    @field_validator("sec_tickers")
+    @classmethod
+    def _norm_sec_tickers(cls, v: List[str]) -> List[str]:
+        return [normalize_ticker(t) for t in v]
+
+
+class EvidenceAgentRequest(BaseModel):
+    query: Optional[str] = Field(None, max_length=2000)
+    features: Optional[Dict[str, Any]] = None
+
+
+class Phase3PredictionRequest(BaseModel):
+    features: Dict[str, Any]
+
+
+class WatchlistRequest(BaseModel):
+    ticker: str
+    note: Optional[str] = Field(None, max_length=500)
+
+    _validate_ticker = field_validator("ticker")(_validate_ticker_field)
+
+
+class HoldingRequest(BaseModel):
+    ticker: str
+    weight_pct: float = Field(..., gt=0.0, le=100.0)
+
+    _validate_ticker = field_validator("ticker")(_validate_ticker_field)

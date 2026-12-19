@@ -67,13 +67,35 @@ class DocumentIngestionService:
             raise ValueError(f"Invalid ticker symbol: '{ticker}'. Must be 1-20 alphanumeric/dot/hyphen characters.")
 
         ALLOWED_EXTENSIONS = {".pdf", ".csv", ".xlsx", ".xls", ".txt", ".json", ".log"}
-        ext = Path(original_filename or "").suffix.lower()
+        safe_filename = Path(original_filename or "upload.txt").name.strip()
+        if not safe_filename or safe_filename in {".", ".."}:
+            safe_filename = "upload.txt"
+        ext = Path(safe_filename).suffix.lower()
         if ext not in ALLOWED_EXTENSIONS:
             raise ValueError(
                 f"Unsupported file extension '{ext or '(none)'}'. Allowed: {sorted(ALLOWED_EXTENSIONS)}"
             )
         if not file_bytes:
             raise ValueError("Uploaded file is empty.")
+
+        # Validate file signature / content integrity before writing to disk
+        if ext == ".pdf":
+            if not file_bytes[:1024].lstrip().startswith(b"%PDF-"):
+                raise ValueError("Invalid PDF signature: file header does not start with %PDF-.")
+        elif ext == ".xlsx":
+            if not file_bytes.startswith(b"PK\x03\x04"):
+                raise ValueError("Invalid XLSX signature: expected ZIP/OOXML container.")
+        elif ext == ".xls":
+            if not file_bytes.startswith(b"\xd0\xcf\x11\xe0"):
+                raise ValueError("Invalid XLS signature: expected OLE2 compound document.")
+        elif ext == ".json":
+            try:
+                json.loads(file_bytes.decode("utf-8"))
+            except Exception as exc:
+                raise ValueError(f"Invalid JSON payload: {exc}")
+        elif ext in {".txt", ".log", ".csv"}:
+            if b"\x00" in file_bytes[:4096]:
+                raise ValueError(f"Invalid binary/null bytes detected in text upload '{safe_filename}'.")
 
         company = db.query(Company).filter(Company.ticker == ticker).first()
         if not company:
@@ -124,7 +146,7 @@ class DocumentIngestionService:
         # the existing document instead of creating another copy.
         assessment = assess_document(
             ticker=ticker,
-            file_name=original_filename,
+            file_name=safe_filename,
             title=title or "",
             text=extracted_text,
             source=str((custom_metadata or {}).get("source", "")),
@@ -194,7 +216,7 @@ class DocumentIngestionService:
 
         # 4. Save metadata for RAG and Document Management (ready)
         metadata = {
-            "source": original_filename,
+            "source": safe_filename,
             "date": period_date.isoformat(),
             "industry": company.industry or "Corporate",
             "geography": company.country or "Global",
@@ -204,14 +226,14 @@ class DocumentIngestionService:
         }
 
         # 5. Store in unstructured_documents table
-        snippet = extracted_text[:1200] if extracted_text else f"File uploaded: {original_filename} ({file_size} bytes)"
+        snippet = extracted_text[:1200] if extracted_text else f"File uploaded: {safe_filename} ({file_size} bytes)"
         unstructured_doc = UnstructuredDocument(
             company_id=company.id,
             ticker=company.ticker,
             doc_type=doc_type_clean,
             title=title or f"{company.ticker} {SUPPORTED_DOC_TYPES[doc_type_clean]} ({fiscal_period})",
             fiscal_period=fiscal_period,
-            file_name=original_filename,
+            file_name=safe_filename,
             file_path=str(saved_file_path),
             file_size_bytes=file_size,
             mime_type=DocumentIngestionService._guess_mime(ext),

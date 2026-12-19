@@ -41,7 +41,17 @@ export const PortfolioTab: React.FC<PortfolioTabProps> = ({ selectedTicker }) =>
   };
 
   useEffect(() => {
-    load();
+    let active = true;
+    Promise.all([fetchWatchlist(), fetchPortfolio()])
+      .then(([wl, pf]) => {
+        if (!active) return;
+        setWatchlist(wl.items || []);
+        setPortfolio(pf);
+      })
+      .catch(() => {
+        if (active) setError('Could not load portfolio data from the backend.');
+      });
+    return () => { active = false; };
   }, []);
 
   const fmt = (value: any, digits = 2) =>
@@ -76,8 +86,17 @@ export const PortfolioTab: React.FC<PortfolioTabProps> = ({ selectedTicker }) =>
             type="button"
             className="clay-btn clay-btn-primary py-2 px-4 text-xs font-bold"
             onClick={async () => {
-              await addWatchlist(tickerInput);
-              load();
+              setError(null);
+              try {
+                const res = await addWatchlist(tickerInput);
+                if (res?.available === false && res?.reason) {
+                  setError(res.reason);
+                } else {
+                  load();
+                }
+              } catch (err: any) {
+                setError(err?.response?.data?.detail || err?.message || 'Could not add ticker to watchlist.');
+              }
             }}
           >
             <Plus className="w-3 h-3" /> Add to watchlist
@@ -93,8 +112,17 @@ export const PortfolioTab: React.FC<PortfolioTabProps> = ({ selectedTicker }) =>
             type="button"
             className="clay-btn clay-btn-secondary py-2 px-4 text-xs font-bold"
             onClick={async () => {
-              await addHolding(tickerInput, weightInput);
-              load();
+              setError(null);
+              try {
+                const res = await addHolding(tickerInput, weightInput);
+                if (res?.available === false && res?.reason) {
+                  setError(res.reason);
+                } else {
+                  load();
+                }
+              } catch (err: any) {
+                setError(err?.response?.data?.detail || err?.message || 'Could not update holding weight.');
+              }
             }}
           >
             Set holding weight %
@@ -183,7 +211,14 @@ export const PortfolioTab: React.FC<PortfolioTabProps> = ({ selectedTicker }) =>
           <button
             type="button"
             className="clay-btn clay-btn-primary py-2 px-4 text-xs font-bold"
-            onClick={async () => setComparison(await compareCompanies(compareInput))}
+            onClick={async () => {
+              setError(null);
+              try {
+                setComparison(await compareCompanies(compareInput));
+              } catch (err: any) {
+                setError(err?.response?.data?.detail || err?.message || 'Comparison request failed.');
+              }
+            }}
           >
             Compare
           </button>
@@ -227,8 +262,13 @@ export const PortfolioTab: React.FC<PortfolioTabProps> = ({ selectedTicker }) =>
           type="button"
           className="clay-btn clay-btn-primary py-2 px-4 text-xs font-bold mb-4"
           onClick={async () => {
-            const res = await fetchReport(selectedTicker);
-            setReport(res.markdown || res.reason || 'Report unavailable.');
+            setError(null);
+            try {
+              const res = await fetchReport(selectedTicker);
+              setReport(res.markdown || res.reason || 'Report unavailable.');
+            } catch (err: any) {
+              setError(err?.response?.data?.detail || err?.message || 'Report generation failed.');
+            }
           }}
         >
           <FileText className="w-3 h-3" /> Generate report for {selectedTicker}

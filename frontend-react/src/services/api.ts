@@ -1,11 +1,83 @@
 import axios from 'axios';
 
+const AUTH_STORAGE_KEY = 'finintel_access_token';
+let inMemoryToken: string | null = null;
+let onUnauthorizedHandler: (() => void) | null = null;
+
+export function getStoredToken(): string | null {
+  if (inMemoryToken) return inMemoryToken;
+  try {
+    return sessionStorage.getItem(AUTH_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setStoredToken(token: string | null) {
+  inMemoryToken = token;
+  try {
+    if (token) {
+      sessionStorage.setItem(AUTH_STORAGE_KEY, token);
+    } else {
+      sessionStorage.removeItem(AUTH_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage errors in restricted contexts
+  }
+}
+
+export function setOnUnauthorized(handler: (() => void) | null) {
+  onUnauthorizedHandler = handler;
+}
+
 const api = axios.create({
   baseURL: '',
+  withCredentials: true,
   headers: {
     'Content-Type': 'application/json',
   },
 });
+
+api.interceptors.request.use((config) => {
+  const token = getStoredToken();
+  if (token) {
+    config.headers = config.headers || {};
+    config.headers.Authorization = `Bearer ${token}`;
+  }
+  return config;
+});
+
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (error?.response?.status === 401 && !String(error?.config?.url || '').includes('/api/auth/')) {
+      setStoredToken(null);
+      if (onUnauthorizedHandler) {
+        onUnauthorizedHandler();
+      }
+    }
+    return Promise.reject(error);
+  },
+);
+
+export const fetchAuthStatus = async () => (await api.get('/api/auth/status')).data;
+export const loginUser = async (payload: { username: string; password: string }) => {
+  const data = (await api.post('/api/auth/login', payload)).data;
+  if (data?.access_token) setStoredToken(data.access_token);
+  return data;
+};
+export const registerUser = async (payload: { username: string; password: string; email?: string }) => {
+  const data = (await api.post('/api/auth/register', payload)).data;
+  if (data?.access_token) setStoredToken(data.access_token);
+  return data;
+};
+export const logoutUser = async () => {
+  try {
+    await api.post('/api/auth/logout');
+  } finally {
+    setStoredToken(null);
+  }
+};
 
 export const fetchHealth = async () => (await api.get('/api/health')).data;
 export const fetchCompanies = async () => (await api.get('/api/companies')).data;

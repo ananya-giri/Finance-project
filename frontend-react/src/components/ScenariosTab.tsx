@@ -128,11 +128,17 @@ export const ScenariosTab: React.FC<ScenariosTabProps> = ({ selectedTicker }) =>
   };
 
   useEffect(() => {
-    setResult(null);
-    setError(null);
+    let active = true;
     if (selectedTicker) {
-      loadHistory(selectedTicker);
+      fetchScenarioHistory(selectedTicker)
+        .then((items) => {
+          if (active) setHistory(Array.isArray(items) ? items : []);
+        })
+        .catch(() => {
+          if (active) setHistory([]);
+        });
     }
+    return () => { active = false; };
   }, [selectedTicker]);
 
   const toggleRegion = (region: string) => {

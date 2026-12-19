@@ -7,8 +7,9 @@ Verifies all functional requirements across:
   - 2.9 Explainable AI & SHAP (FR-041, FR-042, FR-043, FR-044)
 """
 
-import sys
+import datetime
 import shutil
+import sys
 import tempfile
 from contextlib import contextmanager
 from pathlib import Path
@@ -41,6 +42,88 @@ def isolated_test_context():
         Base.metadata.create_all(bind=test_engine)
         TestSession = sessionmaker(autocommit=False, autoflush=False, bind=test_engine)
         test_db = TestSession()
+        from backend.app.models.company import Company
+        from backend.app.models.structured_metrics import StructuredMetric
+        from backend.app.models.unstructured_doc import UnstructuredDocument
+
+        if not test_db.query(Company).filter(Company.ticker == "AAPL").first():
+            comp = Company(
+                ticker="AAPL",
+                name="Apple Inc.",
+                sector="Technology",
+                industry="Consumer Electronics",
+                country="United States",
+                years_of_data_available=5,
+                has_five_year_history=True,
+                latest_fiscal_year=2025,
+                latest_fiscal_period="2025-FY",
+            )
+            test_db.add(comp)
+            test_db.flush()
+            for yr in range(2020, 2026):
+                test_db.add(
+                    StructuredMetric(
+                        company_id=comp.id,
+                        ticker="AAPL",
+                        period_type="ANNUAL",
+                        fiscal_period=f"{yr}-FY",
+                        period_end_date=datetime.date(yr, 9, 30),
+                        revenue=274e9 + (yr - 2020) * 24e9,
+                        ebitda=77e9 + (yr - 2020) * 12e9,
+                        ebit=66e9 + (yr - 2020) * 11e9,
+                        net_profit=57e9 + (yr - 2020) * 9e9,
+                        operating_margin=0.28 + (yr - 2020) * 0.005,
+                        operating_cash_flow=80e9 + (yr - 2020) * 8e9,
+                        free_cash_flow=73e9 + (yr - 2020) * 7e9,
+                        debt_ratio=0.32,
+                        eps=3.28 + (yr - 2020) * 0.65,
+                        roe=0.35,
+                        roa=0.18,
+                    )
+                )
+            for q_idx, (yr, q, m, d) in enumerate([
+                (2023, 1, 12, 31), (2023, 2, 3, 31), (2023, 3, 6, 30), (2023, 4, 9, 30),
+                (2024, 1, 12, 31), (2024, 2, 3, 31), (2024, 3, 6, 30), (2024, 4, 9, 30),
+                (2025, 1, 12, 31), (2025, 2, 3, 31), (2025, 3, 6, 30), (2025, 4, 9, 30),
+            ]):
+                q_yr = yr - 1 if m == 12 else yr
+                test_db.add(
+                    StructuredMetric(
+                        company_id=comp.id,
+                        ticker="AAPL",
+                        period_type="QUARTERLY",
+                        fiscal_period=f"{yr}-Q{q}",
+                        period_end_date=datetime.date(q_yr, m, d),
+                        revenue=85e9 + q_idx * 2e9,
+                        ebitda=25e9 + q_idx * 0.6e9,
+                        ebit=22e9 + q_idx * 0.5e9,
+                        net_profit=19e9 + q_idx * 0.4e9,
+                        operating_margin=0.28,
+                        operating_cash_flow=24e9 + q_idx * 0.5e9,
+                        free_cash_flow=21e9 + q_idx * 0.4e9,
+                        debt_ratio=0.32,
+                        eps=1.40 + q_idx * 0.04,
+                        roe=0.35,
+                        roa=0.18,
+                    )
+                )
+            test_db.add(
+                UnstructuredDocument(
+                    company_id=comp.id,
+                    ticker="AAPL",
+                    doc_type="ANNUAL_REPORT",
+                    title="Apple Inc. FY2025 Form 10-K",
+                    fiscal_period="2025-FY",
+                    file_name="aapl_2025_10k.txt",
+                    file_path="/tmp/aapl_2025_10k.txt",
+                    file_size_bytes=512,
+                    mime_type="text/plain",
+                    content_snippet="Apple Form 10-K FY2025: Strong services margin expansion and supply chain resilience.",
+                    text_length=85,
+                    metadata_json='{"verification_status": "VERIFIED", "content_hash": "a1b2c3d4e5f60718293a4b5c6d7e8f901234567890abcdef1234567890abcdef"}',
+                )
+            )
+            test_db.commit()
         try:
             yield test_db
         finally:
@@ -174,9 +257,26 @@ def _run_tests(db):
           f"(first SHA-256: {first_hash[:16] if first_hash else 'none — no verified source'}...)")
 
     # -------------------------------------------------------------
-    # 5. API Endpoints Live Check
+    # 5. API Endpoints Live Check (Authenticated Admin Session)
     # -------------------------------------------------------------
     print("\n[+] 5. AUDITING FASTAPI ROUTE INTERFACES...")
+    from backend.app.models.user import User
+    from backend.app.security import create_user_session, hash_password
+
+    verify_user = db.query(User).filter(User.username == "verify-admin").first()
+    if not verify_user:
+        verify_user = User(
+            username="verify-admin",
+            password_hash=hash_password("VerifyPass123!"),
+            role="admin",
+            is_active=True,
+        )
+        db.add(verify_user)
+        db.commit()
+        db.refresh(verify_user)
+    token, _ = create_user_session(db, verify_user)
+    auth_headers = {"Authorization": f"Bearer {token}"}
+
     routes = [
         ("POST", "/api/predictions/run", {"ticker": "AAPL", "forecast_type": "REVENUE", "horizon": "ANNUAL"}),
         ("GET", "/api/predictions/AAPL", None),
@@ -191,9 +291,9 @@ def _run_tests(db):
 
     for method, path, body in routes:
         if method == "POST":
-            res = client.post(path, json=body)
+            res = client.post(path, json=body, headers=auth_headers)
         else:
-            res = client.get(path)
+            res = client.get(path, headers=auth_headers)
         assert res.status_code == 200, f"Route {path} failed with {res.status_code}: {res.text}"
         print(f"  [OK] {method:4} {path:36} -> 200 OK")
 

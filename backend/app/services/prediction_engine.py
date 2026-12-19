@@ -297,34 +297,41 @@ class PredictionEngine:
 
     @staticmethod
     def _run_linear(df: pd.DataFrame, future_periods: int, is_quarterly: bool = False) -> Tuple[List[Dict], Dict]:
-        """Run Linear Regression as baseline model."""
+        """Run Linear Regression as baseline model (uses sklearn when installed, else numpy OLS)."""
         try:
-            from sklearn.linear_model import LinearRegression
-
-            y = df["y"].values
+            y = df["y"].values.astype(float)
             n = len(y)
-            X = np.arange(n).reshape(-1, 1)
+            x_idx = np.arange(n, dtype=float)
 
-            model = LinearRegression()
+            try:
+                from sklearn.linear_model import LinearRegression
+
+                def _fit_predict(x_tr, y_tr, x_te):
+                    m = LinearRegression()
+                    m.fit(x_tr.reshape(-1, 1), y_tr)
+                    return m.predict(x_te.reshape(-1, 1))
+            except ImportError:
+                def _fit_predict(x_tr, y_tr, x_te):
+                    slope, intercept = np.polyfit(x_tr, y_tr, 1)
+                    return slope * x_te + intercept
 
             # Holdout
             if n >= 4:
-                model.fit(X[:-2], y[:-2])
-                pred = model.predict(X[-2:])
+                pred = _fit_predict(x_idx[:-2], y[:-2], x_idx[-2:])
                 rmse = float(np.sqrt(np.mean((y[-2:] - pred) ** 2)))
                 mae = float(np.mean(np.abs(y[-2:] - pred)))
                 mape = float(np.mean(np.abs((y[-2:] - pred) / (y[-2:] + 1e-8))) * 100)
             else:
                 rmse, mae, mape = 0.0, 0.0, 0.0
 
-            model.fit(X, y)
+            x_fut = np.arange(n, n + future_periods, dtype=float)
+            fut_preds = _fit_predict(x_idx, y, x_fut)
 
             last_dt = df["ds"].iloc[-1]
             last_year = last_dt.year
             forecasts = []
             for i in range(future_periods):
-                x_fut = np.array([[n + i]])
-                pred_val = float(model.predict(x_fut)[0])
+                pred_val = float(fut_preds[i])
                 if is_quarterly:
                     next_dt = last_dt + pd.DateOffset(months=3 * (i + 1))
                     period_label = PredictionEngine._make_quarter_label(next_dt)

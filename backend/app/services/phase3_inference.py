@@ -13,7 +13,6 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import joblib
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -44,12 +43,19 @@ def _load(target: str) -> dict[str, Any] | None:
     metadata = _metadata().get(target)
     if not metadata:
         return None
-    path = artifact_dir() / metadata["artifact"]
+    path = (artifact_dir() / metadata["artifact"]).resolve()
+    root_resolved = artifact_dir().resolve()
+    if root_resolved != path and root_resolved not in path.parents:
+        return {"error": "invalid_artifact_path"}
     if not path.exists():
         return None
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
     if digest != metadata.get("sha256"):
         return {"error": "artifact_checksum_mismatch"}
+    try:
+        import joblib
+    except ImportError:
+        return {"error": "joblib_not_installed"}
     # Candidate pipelines pickle custom transformers from ml/preprocessing.py.
     ml_dir = str(ROOT / "ml")
     if ml_dir not in sys.path:

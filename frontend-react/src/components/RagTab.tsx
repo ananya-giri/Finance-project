@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { fetchRagStatus, ragSearch, ragRecommend, ragIndexAll } from '../services/api';
-import { BrainCircuit, Search, Sparkles, RefreshCw, BookmarkCheck, FileText, CheckCircle } from 'lucide-react';
+import { BrainCircuit, Search, Sparkles, RefreshCw, BookmarkCheck, FileText, AlertCircle } from 'lucide-react';
 
 interface RagTabProps {
   selectedTicker: string;
@@ -12,19 +12,25 @@ export const RagTab: React.FC<RagTabProps> = ({ selectedTicker }) => {
   const [searching, setSearching] = useState(false);
   const [results, setResults] = useState<any[]>([]);
   const [answer, setAnswer] = useState<string | null>(null);
+  const [insufficientReason, setInsufficientReason] = useState<string | null>(null);
   const [indexing, setIndexing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const loadStatus = async () => {
+  useEffect(() => {
+    let active = true;
+    fetchRagStatus()
+      .then((res) => { if (active) setStatus(res); })
+      .catch(() => { if (active) setStatus(null); });
+    return () => { active = false; };
+  }, []);
+
+  const refreshStatus = useCallback(async () => {
     try {
       const res = await fetchRagStatus();
       setStatus(res);
     } catch {
       setStatus(null);
     }
-  };
-
-  useEffect(() => {
-    loadStatus();
   }, []);
 
   const handleSearch = async (e: React.FormEvent) => {
@@ -32,10 +38,12 @@ export const RagTab: React.FC<RagTabProps> = ({ selectedTicker }) => {
     if (!query.trim()) return;
     setSearching(true);
     setAnswer(null);
+    setInsufficientReason(null);
+    setError(null);
 
     try {
       const [sRes, aRes] = await Promise.all([
-        ragSearch(query, selectedTicker).catch(() => null),
+        ragSearch(query, selectedTicker),
         ragRecommend(query, selectedTicker).catch(() => null),
       ]);
       setResults(
@@ -44,14 +52,20 @@ export const RagTab: React.FC<RagTabProps> = ({ selectedTicker }) => {
           similarity: ev.similarity_score,
           snippet: ev.text,
           verification: ev.metadata?.verification_status,
+          content_hash: ev.metadata?.content_hash || ev.metadata?.sha256_hash || null,
         }))
       );
+      if (aRes?.insufficient_evidence_reason) {
+        setInsufficientReason(aRes.insufficient_evidence_reason);
+      }
       setAnswer(
         aRes?.recommendation ||
           (sRes?.evidence?.length
             ? 'Evidence found below. Grounded recommendation unavailable for this query.'
             : `No indexed evidence for ${selectedTicker} on this query. Upload/ingest a filing and index it first (Documents tab), or run RAG repair.`)
       );
+    } catch (err: any) {
+      setError(err?.response?.data?.detail || err?.message || 'Semantic search request failed.');
     } finally {
       setSearching(false);
     }
@@ -59,9 +73,12 @@ export const RagTab: React.FC<RagTabProps> = ({ selectedTicker }) => {
 
   const handleIndexAll = async () => {
     setIndexing(true);
+    setError(null);
     try {
       await ragIndexAll();
-      loadStatus();
+      await refreshStatus();
+    } catch (err: any) {
+      setError(err?.response?.data?.detail || err?.message || 'Index rebuild failed.');
     } finally {
       setIndexing(false);
     }
@@ -78,6 +95,7 @@ export const RagTab: React.FC<RagTabProps> = ({ selectedTicker }) => {
             <h2 className="text-xl font-black text-slate-800">Knowledge Base & Semantic RAG</h2>
             <p className="text-xs text-slate-500">
               Hybrid BM25 + vector search over verified documents, with citation-grounded answers.
+              {status && ` (${status.indexed_documents_count}/${status.eligible_documents_count} eligible docs · ${status.total_chunks_stored} chunks)`}
             </p>
           </div>
         </div>
@@ -92,12 +110,18 @@ export const RagTab: React.FC<RagTabProps> = ({ selectedTicker }) => {
         </button>
       </div>
 
+      {error && (
+        <div className="clay-card p-4 flex items-center gap-2 text-xs text-rose-700">
+          <AlertCircle className="w-4 h-4 shrink-0" /> {error}
+        </div>
+      )}
+
       {/* Query Search Card */}
       <div className="clay-card p-6">
         <form onSubmit={handleSearch} className="space-y-4">
           <div>
             <label className="block text-xs font-bold text-slate-600 mb-2">
-              Semantic Query (Search over 10-K, 10-Q & Transcripts)
+              Semantic Query for {selectedTicker} (Search over 10-K, 10-Q & Transcripts)
             </label>
             <div className="relative">
               <input
@@ -105,7 +129,7 @@ export const RagTab: React.FC<RagTabProps> = ({ selectedTicker }) => {
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Ask any financial or strategic question..."
-                className="w-full clay-input pl-11 pr-32 py-3 text-sm font-medium"
+                className="w-full clay-input pl-11 pr-36 py-3 text-sm font-medium"
                 required
               />
               <Search className="w-5 h-5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -129,6 +153,9 @@ export const RagTab: React.FC<RagTabProps> = ({ selectedTicker }) => {
             <Sparkles className="w-4 h-4" /> Grounded Synthesis
           </div>
           <p className="text-sm text-slate-700 leading-relaxed font-medium">{answer}</p>
+          {insufficientReason && (
+            <p className="text-xs text-amber-700 mt-2 font-semibold">{insufficientReason}</p>
+          )}
         </div>
       )}
 
@@ -149,14 +176,14 @@ export const RagTab: React.FC<RagTabProps> = ({ selectedTicker }) => {
                     <span>{r.file_name}</span>
                   </div>
                   <span className="clay-badge bg-emerald-100 text-emerald-800 text-[10px]">
-                    Cosine Similarity: {((r.similarity || 0.88) * 100).toFixed(1)}%
+                    Cosine Similarity: {r.similarity != null ? `${(Number(r.similarity) * 100).toFixed(1)}%` : 'N/A'}
                   </span>
                 </div>
                 <p className="text-xs text-slate-600 italic bg-white/50 p-2.5 rounded-xl border border-slate-200/60">
                   "{r.snippet}"
                 </p>
                 <div className="text-[10px] text-slate-400 font-mono flex items-center gap-1">
-                  <span>SHA-256: {r.file_hash || 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'}</span>
+                  <span>SHA-256: {r.content_hash || 'Not recorded'}</span>
                 </div>
               </div>
             ))}

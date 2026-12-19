@@ -10,6 +10,7 @@ from backend.app.models.predictions import PredictionRun, ModelRegistry
 from backend.app.models.scenario import ScenarioRun
 from backend.app.models.recommendations import StrategicRecommendationReport
 from backend.app.models.explainability import ExplainabilityRun
+from backend.app.models.user import User, UserSession
 
 __all__ = [
     "Company",
@@ -26,5 +27,7 @@ __all__ = [
     "ModelRegistry",
     "ScenarioRun",
     "StrategicRecommendationReport",
-    "ExplainabilityRun"
+    "ExplainabilityRun",
+    "User",
+    "UserSession",
 ]

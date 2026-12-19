@@ -10,9 +10,7 @@ import {
   Compass,
   Tag,
   Briefcase,
-  CheckCircle,
-  Clock,
-  ArrowUpRight
+  Clock
 } from 'lucide-react';
 
 interface RecommendationsTabProps {
@@ -26,12 +24,12 @@ export const RecommendationsTab: React.FC<RecommendationsTabProps> = ({ selected
 
   const categories = [
     { id: 'all', label: 'All Recommendations', icon: Lightbulb },
-    { id: 'Cost Optimization', label: 'Cost Optimization', icon: DollarSign },
-    { id: 'Investment Prioritization', label: 'Investment Prioritization', icon: TrendingUp },
-    { id: 'Risk Mitigation', label: 'Risk Mitigation', icon: Shield },
-    { id: 'Market Expansion', label: 'Market Expansion', icon: Compass },
-    { id: 'Pricing Strategies', label: 'Pricing Strategies', icon: Tag },
-    { id: 'Capital Allocation', label: 'Capital Allocation', icon: Briefcase },
+    { id: 'COST_OPTIMIZATION', label: 'Cost Optimization', icon: DollarSign },
+    { id: 'INVESTMENT_PRIORITIZATION', label: 'Investment Prioritization', icon: TrendingUp },
+    { id: 'RISK_MITIGATION', label: 'Risk Mitigation', icon: Shield },
+    { id: 'MARKET_EXPANSION', label: 'Market Expansion', icon: Compass },
+    { id: 'PRICING_STRATEGIES', label: 'Pricing Strategies', icon: Tag },
+    { id: 'CAPITAL_ALLOCATION', label: 'Capital Allocation', icon: Briefcase },
   ];
 
   const [error, setError] = useState<string | null>(null);
@@ -124,46 +122,57 @@ export const RecommendationsTab: React.FC<RecommendationsTabProps> = ({ selected
 
       {/* Recommendations Cards Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {filteredRecs.map((rec: any, idx: number) => (
-          <div key={idx} className="clay-card p-6 flex flex-col justify-between border-t-4 border-purple-500">
+        {filteredRecs.map((rec: any, idx: number) => {
+          const priorityLabel = String(rec.priority || rec.priority_level || 'MEDIUM').toUpperCase();
+          return (
+          <div key={rec.id || idx} className="clay-card p-6 flex flex-col justify-between border-t-4 border-purple-500">
             <div>
               <div className="flex items-center justify-between mb-3">
                 <span className="text-[11px] font-bold text-purple-700 uppercase tracking-wider bg-purple-50 px-2.5 py-1 rounded-full border border-purple-200">
-                  {rec.category}
+                  {rec.category_name || rec.category}
                 </span>
                 <span
                   className={`clay-badge ${
-                    rec.priority_level === 'HIGH'
+                    priorityLabel === 'HIGH'
                       ? 'bg-rose-100 text-rose-800'
-                      : rec.priority_level === 'MEDIUM'
+                      : priorityLabel === 'MEDIUM'
                       ? 'bg-amber-100 text-amber-800'
                       : 'bg-emerald-100 text-emerald-800'
                   }`}
                 >
-                  Priority Score: {rec.priority_score}
+                  {priorityLabel} · Score: {rec.priority_score}
                 </span>
               </div>
 
               <h3 className="text-base font-black text-slate-800 mb-2">{rec.title}</h3>
-              <p className="text-xs text-slate-600 mb-4 leading-relaxed">{rec.description}</p>
+              {Array.isArray(rec.action_steps) && rec.action_steps.length > 0 ? (
+                <ul className="text-xs text-slate-600 mb-4 space-y-1 list-disc pl-4 leading-relaxed">
+                  {rec.action_steps.map((step: string, sIdx: number) => (
+                    <li key={sIdx}>{step}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-xs text-slate-600 mb-4 leading-relaxed">{rec.description || ''}</p>
+              )}
 
               {/* Justification Box */}
               <div className="clay-card-inset p-3.5 mb-4 text-xs text-slate-700 bg-white/40">
-                <p className="font-bold text-indigo-700 text-[11px] mb-1">LLM Justification:</p>
+                <p className="font-bold text-indigo-700 text-[11px] mb-1">Strategic Justification:</p>
                 <p className="italic text-[11px] leading-relaxed">{rec.justification}</p>
               </div>
             </div>
 
             <div className="pt-3 border-t border-slate-200/60 flex items-center justify-between text-xs">
               <span className="font-bold text-emerald-600 flex items-center gap-1">
-                <TrendingUp className="w-3.5 h-3.5" /> {rec.impact_estimate || 'Impact not quantified'}
+                <TrendingUp className="w-3.5 h-3.5" /> {rec.expected_impact || rec.impact_estimate || 'Impact not quantified'}
               </span>
               <span className="text-slate-400 font-semibold flex items-center gap-1">
-                <Clock className="w-3.5 h-3.5" /> {rec.timeline || 'Timeline not specified'}
+                <Clock className="w-3.5 h-3.5" /> {rec.timeframe || rec.timeline || 'Timeline not specified'}
               </span>
             </div>
           </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

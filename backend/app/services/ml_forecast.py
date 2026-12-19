@@ -33,6 +33,7 @@ What this service does:
   pipeline (not a reference model).
 """
 
+import hashlib
 import json
 import logging
 import os
@@ -127,11 +128,35 @@ _MODEL_ERROR = None
 
 
 def _model_path() -> Path:
+    from backend.app import config
+
+    repo_root = Path(__file__).resolve().parents[3]
+    models_root = (repo_root / "backend" / "models").resolve()
     env_path = os.environ.get("FINANCE_MODEL_PATH")
     if env_path:
-        return Path(env_path)
-    repo_root = Path(__file__).resolve().parents[3]
-    return repo_root / "backend" / "models" / "finance_best_model.pkl"
+        candidate = Path(env_path).resolve()
+        if not config.ALLOW_EXTERNAL_MODEL_PATH and models_root not in candidate.parents:
+            raise ValueError(
+                "FINANCE_MODEL_PATH must reside inside backend/models unless FININTEL_ALLOW_EXTERNAL_MODEL_PATH=true."
+            )
+        return candidate
+    return models_root / "finance_best_model.pkl"
+
+
+def _expected_model_sha256(path: Path) -> Optional[str]:
+    env_sha = os.environ.get("FINANCE_MODEL_SHA256", "").strip().lower()
+    if env_sha:
+        return env_sha
+    checksums_path = path.parent / "model_checksums.json"
+    if checksums_path.exists():
+        try:
+            data = json.loads(checksums_path.read_text(encoding="utf-8"))
+            entry = data.get(path.name)
+            if isinstance(entry, str) and entry.strip():
+                return entry.strip().lower()
+        except Exception:
+            pass
+    return None
 
 
 def _load_model():
@@ -139,11 +164,23 @@ def _load_model():
     global _MODEL, _MODEL_ERROR
     if _MODEL is not None or _MODEL_ERROR is not None:
         return _MODEL
-    path = _model_path()
+    try:
+        path = _model_path()
+    except ValueError as exc:
+        _MODEL_ERROR = str(exc)
+        logger.warning("[ML] %s", _MODEL_ERROR)
+        return None
     if not path.exists():
         _MODEL_ERROR = f"model file not found: {path}"
         logger.warning("[ML] %s", _MODEL_ERROR)
         return None
+    expected_sha = _expected_model_sha256(path)
+    if expected_sha:
+        actual_sha = hashlib.sha256(path.read_bytes()).hexdigest().lower()
+        if actual_sha != expected_sha:
+            _MODEL_ERROR = f"model checksum mismatch for {path.name}"
+            logger.error("[ML] %s", _MODEL_ERROR)
+            return None
     try:
         import sklearn  # noqa: F401  (unpickling needs it installed)
     except ImportError:

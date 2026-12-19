@@ -16,13 +16,16 @@ import {
   Activity,
   Zap,
   MessageSquare,
-  Briefcase
+  Briefcase,
+  X
 } from 'lucide-react';
 
 interface SidebarProps {
   currentTab: TabId;
   onSelectTab: (tab: TabId) => void;
   apiHealthy: boolean;
+  mobileOpen?: boolean;
+  onCloseMobile?: () => void;
 }
 
 interface NavItem {
@@ -36,7 +39,13 @@ interface NavSection {
   items: NavItem[];
 }
 
-export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, apiHealthy }) => {
+export const Sidebar: React.FC<SidebarProps> = ({
+  currentTab,
+  onSelectTab,
+  apiHealthy,
+  mobileOpen = false,
+  onCloseMobile,
+}) => {
   const navSections: NavSection[] = [
     {
       title: 'Overview',
@@ -87,18 +96,44 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, apiHe
   ];
 
   return (
-    <aside className="w-72 bg-[#f0f4f9] border-r border-white/60 p-5 flex flex-col justify-between shrink-0 h-screen sticky top-0 overflow-y-auto">
-      <div>
-        {/* Brand */}
-        <div className="flex items-center gap-3.5 px-3 py-2 mb-6">
-          <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-indigo-500 to-cyan-400 flex items-center justify-center text-white shadow-[4px_4px_10px_rgba(99,102,241,0.4),-3px_-3px_8px_rgba(255,255,255,0.9)]">
-            <Activity className="w-6 h-6 stroke-[2.5]" />
+    <>
+      {mobileOpen && (
+        <div
+          className="fixed inset-0 bg-slate-900/30 z-30 md:hidden"
+          onClick={onCloseMobile}
+          aria-hidden="true"
+        />
+      )}
+      <aside
+        className={`w-72 bg-[#f0f4f9] border-r border-white/60 p-5 flex flex-col justify-between shrink-0 h-screen overflow-y-auto z-40 transition-transform duration-200 ${
+          mobileOpen
+            ? 'fixed inset-y-0 left-0 translate-x-0 shadow-2xl'
+            : 'hidden md:flex md:sticky md:top-0'
+        }`}
+      >
+        <div>
+          {/* Brand */}
+          <div className="flex items-center justify-between gap-2 px-3 py-2 mb-6">
+            <div className="flex items-center gap-3.5">
+              <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-indigo-500 to-cyan-400 flex items-center justify-center text-white shadow-[4px_4px_10px_rgba(99,102,241,0.4),-3px_-3px_8px_rgba(255,255,255,0.9)]">
+                <Activity className="w-6 h-6 stroke-[2.5]" />
+              </div>
+              <div>
+                <h1 className="text-xl font-black text-slate-800 tracking-tight leading-tight">FinIntel</h1>
+                <p className="text-xs font-semibold text-indigo-600 tracking-wide uppercase">Agentic AI Platform</p>
+              </div>
+            </div>
+            {onCloseMobile && (
+              <button
+                type="button"
+                onClick={onCloseMobile}
+                className="md:hidden p-1.5 rounded-lg text-slate-500 hover:bg-slate-200/70"
+                aria-label="Close navigation menu"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            )}
           </div>
-          <div>
-            <h1 className="text-xl font-black text-slate-800 tracking-tight leading-tight">FinIntel</h1>
-            <p className="text-xs font-semibold text-indigo-600 tracking-wide uppercase">Agentic AI Platform</p>
-          </div>
-        </div>
 
         {/* Navigation */}
         <nav className="space-y-4">
@@ -144,6 +179,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ currentTab, onSelectTab, apiHe
           <span className="text-[10px] font-semibold text-slate-400">v1.0.0</span>
         </div>
       </div>
-    </aside>
+      </aside>
+    </>
   );
 };

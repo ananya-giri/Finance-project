@@ -160,6 +160,17 @@ class ChromaService:
             return {"status": "FAILED", "error": str(e), "chunks_added": 0}
 
     @staticmethod
+    def delete_document_chunks(doc_id: str) -> Dict[str, Any]:
+        """Remove all ChromaDB vector chunks belonging to a quarantined/deleted document."""
+        try:
+            collection = _get_financial_docs_collection()
+            collection.delete(where={"doc_id": str(doc_id)})
+            return {"status": "DELETED", "doc_id": str(doc_id)}
+        except Exception as e:
+            logger.debug(f"ChromaDB delete_document_chunks skipped/failed for doc '{doc_id}': {e}")
+            return {"status": "SKIPPED", "doc_id": str(doc_id), "reason": str(e)}
+
+    @staticmethod
     def search_similar(
         query: str,
         ticker: Optional[str] = None,

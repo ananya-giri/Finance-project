@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import type { DocumentItem } from '../types';
 import { uploadDocument } from '../services/api';
-import { FileUp, FileText, CheckCircle, AlertCircle, RefreshCw, Key, ShieldCheck } from 'lucide-react';
+import { FileUp, FileText, CheckCircle, AlertCircle, RefreshCw, ShieldCheck } from 'lucide-react';
 
 interface DocumentsTabProps {
   documents: DocumentItem[];

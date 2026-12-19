@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import type { TabId } from '../types';
-import { Search, Sparkles } from 'lucide-react';
+import { LogOut, Menu, Search, Sparkles, UserCheck } from 'lucide-react';
 
 interface HeaderProps {
   currentTab: TabId;
@@ -8,6 +8,9 @@ interface HeaderProps {
   onTickerChange: (ticker: string) => void;
   availableTickers: string[];
   onQuickIngest: () => void;
+  onOpenMobileNav?: () => void;
+  authUser?: { username: string; role: string } | null;
+  onLogout?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -16,8 +19,12 @@ export const Header: React.FC<HeaderProps> = ({
   onTickerChange,
   availableTickers,
   onQuickIngest,
+  onOpenMobileNav,
+  authUser,
+  onLogout,
 }) => {
   const [searchTerm, setSearchTerm] = useState('');
+  const [jumpNotice, setJumpNotice] = useState<string | null>(null);
   const titles: Record<TabId, { title: string; subtitle: string }> = {
     dashboard: { title: 'Executive Dashboard', subtitle: 'Real-time financial indicators and agent orchestration summary' },
     ingest: { title: 'Historical Ingestion', subtitle: 'Ingest 5-year OHLCV and volume market data via Yahoo Finance' },
@@ -40,16 +47,28 @@ export const Header: React.FC<HeaderProps> = ({
   const current = titles[currentTab] || { title: 'FinIntel', subtitle: 'Financial Intelligence' };
 
   return (
-    <header className="px-8 py-5 border-b border-white/60 bg-[#eef2f7]/80 backdrop-blur-md sticky top-0 z-20 flex items-center justify-between">
-      <div>
-        <h1 className="text-2xl font-black text-slate-800 tracking-tight">{current.title}</h1>
-        <p className="text-xs font-medium text-slate-500 mt-0.5">{current.subtitle}</p>
+    <header className="px-4 md:px-8 py-4 md:py-5 border-b border-white/60 bg-[#eef2f7]/80 backdrop-blur-md sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3">
+      <div className="flex items-center gap-3">
+        {onOpenMobileNav && (
+          <button
+            type="button"
+            onClick={onOpenMobileNav}
+            className="md:hidden p-2 rounded-xl bg-white/80 border border-slate-200 text-slate-700"
+            aria-label="Open navigation menu"
+          >
+            <Menu className="w-5 h-5" />
+          </button>
+        )}
+        <div>
+          <h1 className="text-xl md:text-2xl font-black text-slate-800 tracking-tight">{current.title}</h1>
+          <p className="text-xs font-medium text-slate-500 mt-0.5">{current.subtitle}</p>
+        </div>
       </div>
 
-      <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center gap-3 md:gap-4">
         {/* Ticker Selector */}
         <div className="flex items-center gap-2">
-          <span className="text-xs font-bold text-slate-500 uppercase">Active Ticker:</span>
+          <span className="text-xs font-bold text-slate-500 uppercase hidden sm:inline">Active Ticker:</span>
           <select
             value={selectedTicker}
             onChange={(e) => onTickerChange(e.target.value)}
@@ -75,6 +94,9 @@ export const Header: React.FC<HeaderProps> = ({
             if (match) {
               onTickerChange(match);
               setSearchTerm('');
+              setJumpNotice(null);
+            } else {
+              setJumpNotice(`"${q}" not ingested yet`);
             }
           }}
         >
@@ -82,10 +104,18 @@ export const Header: React.FC<HeaderProps> = ({
           <input
             type="text"
             value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
+            onChange={(e) => {
+              setSearchTerm(e.target.value);
+              if (jumpNotice) setJumpNotice(null);
+            }}
             placeholder="Jump to ticker (e.g. AAPL)..."
-            className="clay-input pl-9 pr-4 py-1.5 text-xs w-48 focus:w-60 transition-all"
+            className="clay-input pl-9 pr-4 py-1.5 text-xs w-44 md:w-48 focus:w-56 transition-all"
           />
+          {jumpNotice && (
+            <span className="absolute left-0 top-full mt-1 text-[10px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-lg whitespace-nowrap">
+              {jumpNotice}
+            </span>
+          )}
         </form>
 
         {/* Quick Ingest Button */}
@@ -96,6 +126,24 @@ export const Header: React.FC<HeaderProps> = ({
           <Sparkles className="w-3.5 h-3.5" />
           Quick Ingest
         </button>
+
+        {authUser && (
+          <div className="flex items-center gap-2 pl-2 border-l border-slate-300/70">
+            <span className="clay-badge bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] flex items-center gap-1">
+              <UserCheck className="w-3 h-3" /> {authUser.username} ({authUser.role})
+            </span>
+            {onLogout && (
+              <button
+                type="button"
+                onClick={onLogout}
+                title="Sign out"
+                className="clay-btn clay-btn-secondary py-1.5 px-2.5 text-xs font-bold text-rose-600"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </header>
   );

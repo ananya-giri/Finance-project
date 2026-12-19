@@ -102,6 +102,11 @@ def repair_documents(db: Session, apply: bool = True) -> Dict[str, Any]:
                     .filter(DocumentChunk.document_id == doc.id)
                     .delete(synchronize_session=False)
                 )
+                try:
+                    from backend.app.services.chroma_service import ChromaService
+                    ChromaService.delete_document_chunks(str(doc.id))
+                except Exception:
+                    pass
         report.append(
             {
                 "document_id": doc.id,

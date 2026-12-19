@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { AlertTriangle, CheckCircle2, Clock, ExternalLink, Loader2, Play, ShieldCheck } from 'lucide-react';
 import { runEvidenceAgents } from '../services/api';
+import { isSafeHttpUrl } from '../utils/safety';
 
 interface EvidenceAgent {
   agent: string;
@@ -228,8 +229,8 @@ export const EvidenceAgentsTab: React.FC<{ selectedTicker: string }> = ({ select
                   {!!agent.source_references?.length && (
                     <div className="space-y-1">
                       {agent.source_references.slice(0, 3).map((source, index) => (
-                        source.source_url ? (
-                          <a key={`${source.source_url}-${index}`} href={source.source_url} target="_blank" rel="noreferrer"
+                        source.source_url && isSafeHttpUrl(source.source_url) ? (
+                          <a key={`${source.source_url}-${index}`} href={source.source_url} target="_blank" rel="noopener noreferrer"
                              className="flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:underline">
                             {source.source || 'Source'} <ExternalLink className="w-3 h-3" />
                           </a>

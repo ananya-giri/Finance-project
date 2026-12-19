@@ -885,7 +885,9 @@ class MarketIntelligenceService:
         import requests
 
         from backend.app.models.company import Company
+        from backend.app.security import is_safe_http_url
 
+        MAX_RSS_BYTES = 2 * 1024 * 1024
         collected = 0
         skipped_no_date = 0
         tracked = [c.ticker for c in db.query(Company).all() if c.ticker]
@@ -903,7 +905,14 @@ class MarketIntelligenceService:
                     logger.warning("Yahoo RSS rate-limited (429); stopping news collection")
                     break
                 resp.raise_for_status()
-                root = ET.fromstring(resp.content)
+                raw_xml = resp.content or b""
+                if len(raw_xml) > MAX_RSS_BYTES:
+                    logger.warning(f"RSS feed for {t} exceeded max size ({len(raw_xml)} bytes); skipping.")
+                    continue
+                if b"<!DOCTYPE" in raw_xml[:4096].upper() or b"<!ENTITY" in raw_xml[:4096].upper():
+                    logger.warning(f"RSS feed for {t} contained forbidden XML DTD/ENTITY declaration; skipping.")
+                    continue
+                root = ET.fromstring(raw_xml)
                 items = root.findall(".//item")[:3]
                 for item in items:
                     title = (item.findtext("title") or "").strip()
@@ -917,7 +926,8 @@ class MarketIntelligenceService:
                     if existing:
                         continue
                     summary = (item.findtext("description") or title).strip()
-                    link = (item.findtext("link") or "").strip()
+                    raw_link = (item.findtext("link") or "").strip()
+                    link = raw_link if is_safe_http_url(raw_link) else ""
                     pub_date_raw = item.findtext("pubDate")
                     try:
                         ev_date = parsedate_to_datetime(pub_date_raw).replace(tzinfo=None)

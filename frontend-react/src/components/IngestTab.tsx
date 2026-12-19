@@ -102,11 +102,28 @@ export const IngestTab: React.FC<IngestTabProps> = ({ companies, onRefreshCompan
 
           {/* Feedback */}
           {result && (
-            <div className="mt-4 p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs space-y-1">
+            <div
+              className={`mt-4 p-4 rounded-2xl border text-xs space-y-1 ${
+                result.status === 'UNAVAILABLE' || result.status === 'FAILED'
+                  ? 'bg-amber-50 border-amber-200 text-amber-800'
+                  : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              }`}
+            >
               <div className="flex items-center gap-1.5 font-bold">
-                <CheckCircle className="w-4 h-4 text-emerald-600" /> Ingestion Successful!
+                {result.status === 'UNAVAILABLE' || result.status === 'FAILED' ? (
+                  <AlertCircle className="w-4 h-4 text-amber-600" />
+                ) : (
+                  <CheckCircle className="w-4 h-4 text-emerald-600" />
+                )}
+                {result.status === 'UNAVAILABLE'
+                  ? 'Live Data Unavailable'
+                  : 'Ingestion Complete'}
               </div>
-              <p>Inserted {result.inserted_count || result.records_count || '1200+'} daily points for {ticker}.</p>
+              <p>
+                {result.message
+                  ? result.message
+                  : `Statements: ${result.statements_ingested ?? 0} · Metrics: ${result.metrics_computed ?? 0} periods · Latest: ${result.latest_fiscal_period || 'N/A'} (${ticker})`}
+              </p>
             </div>
           )}
 
@@ -138,8 +155,8 @@ export const IngestTab: React.FC<IngestTabProps> = ({ companies, onRefreshCompan
                 <tr className="border-b border-slate-200 text-slate-400 font-bold uppercase tracking-wider">
                   <th className="pb-2.5">Company</th>
                   <th className="pb-2.5">Ticker</th>
-                  <th className="pb-2.5">Data Points</th>
-                  <th className="pb-2.5">Date Span</th>
+                  <th className="pb-2.5">History Years</th>
+                  <th className="pb-2.5">Latest Period</th>
                   <th className="pb-2.5">Status</th>
                 </tr>
               </thead>
@@ -151,18 +168,26 @@ export const IngestTab: React.FC<IngestTabProps> = ({ companies, onRefreshCompan
                     <td className="py-3 text-slate-600 font-medium">
                       <span className="flex items-center gap-1">
                         <Hash className="w-3 h-3 text-slate-400" />
-                        {c.data_points_count || '1,260+'}
+                        {c.years_of_data_available != null
+                          ? `${c.years_of_data_available} yr(s)`
+                          : c.data_points_count ?? '0'}
                       </span>
                     </td>
                     <td className="py-3 text-slate-500">
                       <span className="flex items-center gap-1">
                         <Calendar className="w-3 h-3 text-slate-400" />
-                        {c.earliest_date ? `${c.earliest_date.slice(0, 4)} - ${c.latest_date?.slice(0, 4)}` : '5 Years Span'}
+                        {c.latest_fiscal_period || (c.earliest_date ? `${c.earliest_date.slice(0, 4)} - ${c.latest_date?.slice(0, 4)}` : '—')}
                       </span>
                     </td>
                     <td className="py-3">
-                      <span className="clay-badge bg-emerald-50 text-emerald-700 border border-emerald-200">
-                        Ready
+                      <span
+                        className={`clay-badge border ${
+                          c.has_five_year_history
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : 'bg-amber-50 text-amber-700 border-amber-200'
+                        }`}
+                      >
+                        {c.has_five_year_history ? '5-Yr Ready' : 'Partial'}
                       </span>
                     </td>
                   </tr>

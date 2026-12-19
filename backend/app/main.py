@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 
 from backend.app.database import init_db
 from backend.app.config import CORS_ORIGINS, SCHEDULER_ENABLED
+from backend.app.security import RateLimitMiddleware, SecurityHeadersMiddleware
 from backend.app.services.scheduler_service import SchedulerService
 from backend.app.api.router import router
 
@@ -33,6 +34,10 @@ app = FastAPI(
     lifespan=lifespan
 )
 
+# Security headers & rate limiting middleware (outermost runs first on request)
+app.add_middleware(SecurityHeadersMiddleware)
+app.add_middleware(RateLimitMiddleware)
+
 # Compress large JSON responses (orchestration dossiers, reports).
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 
@@ -43,7 +48,7 @@ app.add_middleware(
     allow_origins=CORS_ORIGINS,
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type"],
+    allow_headers=["Authorization", "Content-Type", "X-API-Key"],
 )
 
 # Include API Router

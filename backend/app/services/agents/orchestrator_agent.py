@@ -32,11 +32,14 @@ def _run_with_timeout(agent: BaseAgent, context: AgentContext, timeout_s: float)
     from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 
     started = time.perf_counter()
-    with ThreadPoolExecutor(max_workers=1) as pool:
+    pool = ThreadPoolExecutor(max_workers=1)
+    timed_out = False
+    try:
         future = pool.submit(agent.run, context)
         try:
             return future.result(timeout=timeout_s)
         except FutureTimeout:
+            timed_out = True
             elapsed_ms = int((time.perf_counter() - started) * 1000)
             return AgentResult(
                 agent_id=agent.agent_id,
@@ -66,6 +69,8 @@ def _run_with_timeout(agent: BaseAgent, context: AgentContext, timeout_s: float)
                 error=str(exc),
                 confidence_basis="failure — no evidence produced",
             )
+    finally:
+        pool.shutdown(wait=not timed_out, cancel_futures=True)
 
 
 class OrchestratorAgent(BaseAgent):
@@ -362,13 +367,16 @@ def _run_parallel(agents, context):
             session.close()
 
     results = [None] * len(agents)
-    with ThreadPoolExecutor(max_workers=len(agents)) as pool:
+    pool = ThreadPoolExecutor(max_workers=max(1, len(agents)))
+    any_timeout = False
+    try:
         futures = {pool.submit(_one, agent): i for i, agent in enumerate(agents)}
         for future, index in futures.items():
             agent = agents[index]
             try:
                 results[index] = future.result(timeout=_AGENT_TIMEOUT_S)
             except FutureTimeout:
+                any_timeout = True
                 results[index] = AgentResult(
                     agent_id=agent.agent_id,
                     agent_name=agent.name,
@@ -394,6 +402,8 @@ def _run_parallel(agents, context):
                     error=str(exc),
                     confidence_basis="failure — no evidence produced",
                 )
+    finally:
+        pool.shutdown(wait=not any_timeout, cancel_futures=True)
     return results
 
 

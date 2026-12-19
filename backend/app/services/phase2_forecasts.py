@@ -42,9 +42,26 @@ MODEL_INFO = {
 
 
 def _load(name: str):
+    import hashlib
+    import json
+
     if name not in _CACHE:
-        path = _MODELS_DIR / f"phase2_{name}.pkl"
+        path = (_MODELS_DIR / f"phase2_{name}.pkl").resolve()
+        if _MODELS_DIR.resolve() not in path.parents:
+            logger.warning("[Phase2] invalid model path for %s", name)
+            _CACHE[name] = None
+            return None
         try:
+            checksums_path = _MODELS_DIR / "model_checksums.json"
+            if checksums_path.exists():
+                data = json.loads(checksums_path.read_text(encoding="utf-8"))
+                expected = data.get(path.name)
+                if isinstance(expected, str) and expected.strip():
+                    actual = hashlib.sha256(path.read_bytes()).hexdigest().lower()
+                    if actual != expected.strip().lower():
+                        logger.error("[Phase2] checksum mismatch for %s", path.name)
+                        _CACHE[name] = None
+                        return None
             with open(path, "rb") as fh:
                 _CACHE[name] = pickle.load(fh)
         except Exception as exc:

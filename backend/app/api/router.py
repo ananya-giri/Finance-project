@@ -1,10 +1,31 @@
 from typing import List, Optional
 from datetime import date
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Query
+import logging
+import json
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, Query, Request, Response, status
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
+from backend.app.config import SESSION_TTL_MINUTES
 from backend.app.database import get_db
+from backend.app.security import (
+    Principal,
+    SESSION_COOKIE_NAME,
+    USERNAME_RE,
+    VALID_ROLES,
+    create_user_session,
+    extract_token_from_request,
+    get_optional_principal,
+    hash_password,
+    normalize_ticker,
+    require_auth,
+    require_role,
+    revoke_session_token,
+    validate_password_strength,
+    verify_password,
+)
 from backend.app.models.company import Company
+from backend.app.models.user import User
 from backend.app.models.unstructured_doc import UnstructuredDocument
 from backend.app.models.update_log import UpdateLog
 from backend.app.models.structured_metrics import StructuredMetric
@@ -15,6 +36,11 @@ from backend.app.models.scenario import ScenarioRun
 from backend.app.models.recommendations import StrategicRecommendationReport
 from backend.app.models.explainability import ExplainabilityRun
 from backend.app.api.schemas import (
+    AuthLoginRequest,
+    AuthRegisterRequest,
+    AuthStatusResponse,
+    AuthTokenResponse,
+    AuthUserResponse,
     CompanyResponse,
     IngestHistoryRequest,
     StructuredMetricItem,
@@ -53,7 +79,14 @@ from backend.app.api.schemas import (
     PredictionExplainRequest,
     PredictionExplainResponse,
     RecommendationExplainResponse,
-    TraceabilityMapResponse
+    TraceabilityMapResponse,
+    ImpactAssessmentRequest,
+    ChatRequest,
+    RepairRequest,
+    EvidenceAgentRequest,
+    Phase3PredictionRequest,
+    WatchlistRequest,
+    HoldingRequest,
 )
 from backend.app.services.historical_ingestion import HistoricalIngestionService
 from backend.app.services.document_ingestion import DocumentIngestionService, SUPPORTED_DOC_TYPES
@@ -66,7 +99,15 @@ from backend.app.services.prediction_engine import PredictionEngine
 from backend.app.services.scenario_analysis import ScenarioAnalysisEngine
 from backend.app.services.recommendation_service import RecommendationService
 from backend.app.services.explainability_engine import ExplainabilityEngine
-import json
+
+logger = logging.getLogger("finintel.api")
+
+
+def _safe_ticker_param(ticker: str) -> str:
+    try:
+        return normalize_ticker(ticker)
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
 
 
 router = APIRouter(prefix="/api", tags=["financial-engine"])
@@ -81,14 +122,20 @@ def readiness_check(db: Session = Depends(get_db)):
     try:
         db.execute(text("SELECT 1"))
         database = "ok"
-    except Exception as exc:
-        database = f"unavailable: {exc}"
+    except Exception:
+        logger.exception("Readiness check failed on database probe")
+        database = "unavailable"
     phase3 = phase3_model_status()
+    raw_connectors = connector_status()
+    sanitized_connectors = {
+        name: ({k: v for k, v in info.items() if k != "directory"} if isinstance(info, dict) else info)
+        for name, info in raw_connectors.items()
+    }
     frontend_dist = BASE_DIR / "frontend-react" / "dist" / "index.html"
     components = {
         "database": database,
         "phase3_candidate_models": phase3.get("status"),
-        "data_connectors": connector_status(),
+        "data_connectors": sanitized_connectors,
         "frontend_build": "present" if frontend_dist.exists() else "missing",
         "scheduler_enabled": SCHEDULER_ENABLED,
     }
@@ -114,15 +161,156 @@ def health_check():
 
 
 # ============================================================================
+# Authentication & Session Management
+# ============================================================================
+
+@router.get("/auth/status", response_model=AuthStatusResponse)
+def auth_status(
+    principal: Optional[Principal] = Depends(get_optional_principal),
+    db: Session = Depends(get_db),
+):
+    from backend.app import config
+
+    user_count = db.query(User).count()
+    user_obj = None
+    if principal and principal.user_id is not None:
+        user_obj = db.query(User).filter(User.id == principal.user_id).first()
+    return AuthStatusResponse(
+        auth_required=config.AUTH_REQUIRED,
+        authenticated=bool(principal and principal.authenticated),
+        user=user_obj,
+        bootstrap_available=(user_count == 0),
+    )
+
+
+@router.post("/auth/register", response_model=AuthTokenResponse, status_code=status.HTTP_201_CREATED)
+def register_user(
+    req: AuthRegisterRequest,
+    response: Response,
+    principal: Optional[Principal] = Depends(get_optional_principal),
+    db: Session = Depends(get_db),
+):
+    from backend.app import config
+
+    username_clean = req.username.strip()
+    if not USERNAME_RE.fullmatch(username_clean):
+        raise HTTPException(
+            status_code=400,
+            detail="Username must be 3-64 characters using letters, digits, '.', '_', '-'.",
+        )
+    try:
+        validate_password_strength(req.password)
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+
+    existing = db.query(User).filter(func.lower(User.username) == username_clean.lower()).first()
+    if existing:
+        raise HTTPException(status_code=409, detail="Username already exists.")
+
+    user_count = db.query(User).count()
+    if user_count == 0:
+        assigned_role = (req.role or "admin").strip().lower()
+    else:
+        requested = (req.role or "analyst").strip().lower()
+        if requested == "admin" and (not principal or principal.role.lower() != "admin"):
+            raise HTTPException(
+                status_code=403,
+                detail="Admin privileges are required to provision an admin account.",
+            )
+        assigned_role = requested
+
+    if assigned_role not in VALID_ROLES:
+        raise HTTPException(status_code=400, detail=f"Invalid role '{assigned_role}'.")
+
+    user = User(
+        username=username_clean,
+        email=(req.email.strip() if req.email and req.email.strip() else None),
+        password_hash=hash_password(req.password),
+        role=assigned_role,
+        is_active=True,
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+
+    raw_token, _ = create_user_session(db, user)
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=raw_token,
+        httponly=True,
+        samesite="lax",
+        max_age=config.SESSION_TTL_MINUTES * 60,
+        path="/",
+    )
+    return AuthTokenResponse(
+        access_token=raw_token,
+        expires_in_minutes=config.SESSION_TTL_MINUTES,
+        user=user,
+    )
+
+
+@router.post("/auth/login", response_model=AuthTokenResponse)
+def login_user(
+    req: AuthLoginRequest,
+    response: Response,
+    db: Session = Depends(get_db),
+):
+    from backend.app import config
+
+    username_clean = req.username.strip()
+    user = db.query(User).filter(func.lower(User.username) == username_clean.lower()).first()
+    if not user or not verify_password(req.password, user.password_hash):
+        raise HTTPException(status_code=401, detail="Invalid username or password.")
+    if not user.is_active:
+        raise HTTPException(status_code=403, detail="User account is disabled.")
+
+    raw_token, _ = create_user_session(db, user)
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=raw_token,
+        httponly=True,
+        samesite="lax",
+        max_age=config.SESSION_TTL_MINUTES * 60,
+        path="/",
+    )
+    return AuthTokenResponse(
+        access_token=raw_token,
+        expires_in_minutes=config.SESSION_TTL_MINUTES,
+        user=user,
+    )
+
+
+@router.post("/auth/logout")
+def logout_user(request: Request, response: Response, db: Session = Depends(get_db)):
+    token = extract_token_from_request(request)
+    revoked = revoke_session_token(db, token) if token else False
+    response.delete_cookie(key=SESSION_COOKIE_NAME, path="/")
+    return {"status": "SUCCESS", "revoked": revoked}
+
+
+@router.get("/auth/me", response_model=AuthUserResponse)
+def get_current_user_info(
+    principal: Principal = Depends(require_auth),
+    db: Session = Depends(get_db),
+):
+    if principal.user_id is None:
+        raise HTTPException(status_code=404, detail="Synthetic principal has no stored user profile.")
+    user = db.query(User).filter(User.id == principal.user_id).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found.")
+    return user
+
+
+# ============================================================================
 # 5-Year Historical Financial Data Management
 # ============================================================================
 
-@router.get("/companies", response_model=List[CompanyResponse])
+@router.get("/companies", response_model=List[CompanyResponse], dependencies=[Depends(require_auth)])
 def get_companies(db: Session = Depends(get_db)):
     """List all tracked companies and their 5-year history completeness status."""
     return db.query(Company).order_by(Company.ticker.asc()).all()
 
-@router.post("/companies/ingest-historical")
+@router.post("/companies/ingest-historical", dependencies=[Depends(require_role("analyst", "admin"))])
 def ingest_historical_data(req: IngestHistoryRequest, db: Session = Depends(get_db)):
     """
     Ingest historical financial data of companies for a minimum of 5 years.
@@ -136,19 +324,24 @@ def ingest_historical_data(req: IngestHistoryRequest, db: Session = Depends(get_
             minimum_years=req.minimum_years
         )
         return result
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Failed to ingest historical data: {str(e)}")
+    except HTTPException:
+        raise
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception:
+        logger.exception("Historical ingestion failed for %s", req.ticker)
+        raise HTTPException(status_code=500, detail="Failed to ingest historical data.")
 
 # ============================================================================
 # Document & Statement Ingestion Hub (All 7 Supported Types)
 # ============================================================================
 
-@router.get("/documents/supported-types")
+@router.get("/documents/supported-types", dependencies=[Depends(require_auth)])
 def get_supported_doc_types():
     """Returns the list of 7 supported document types supported."""
     return SUPPORTED_DOC_TYPES
 
-@router.post("/documents/upload")
+@router.post("/documents/upload", dependencies=[Depends(require_role("analyst", "admin"))])
 async def upload_document(
     ticker: str = Form(...),
     doc_type: str = Form(..., description="INCOME_STATEMENT, BALANCE_SHEET, CASH_FLOW, ANNUAL_REPORT, QUARTERLY_REPORT, INVESTOR_PRESENTATION, EARNINGS_CALL_TRANSCRIPT"),
@@ -165,29 +358,40 @@ async def upload_document(
     """
     try:
         MAX_UPLOAD_BYTES = 25 * 1024 * 1024
-        file_bytes = await file.read()
-        if len(file_bytes) > MAX_UPLOAD_BYTES:
-            raise HTTPException(status_code=413, detail="Uploaded file exceeds 25 MB limit.")
+        chunks = []
+        total_bytes = 0
+        while True:
+            chunk = await file.read(1024 * 1024)
+            if not chunk:
+                break
+            total_bytes += len(chunk)
+            if total_bytes > MAX_UPLOAD_BYTES:
+                raise HTTPException(status_code=413, detail="Uploaded file exceeds 25 MB limit.")
+            chunks.append(chunk)
+        file_bytes = b"".join(chunks)
         p_date = date.fromisoformat(period_date) if period_date else None
 
         result = DocumentIngestionService.ingest_document(
             db=db,
-            ticker=ticker,
+            ticker=_safe_ticker_param(ticker),
             doc_type=doc_type,
-            title=title or file.filename,
+            title=title or file.filename or "Uploaded Document",
             file_bytes=file_bytes,
-            original_filename=file.filename,
+            original_filename=file.filename or "upload.txt",
             fiscal_period=fiscal_period,
             period_type=period_type,
             period_date=p_date
         )
         return result
+    except HTTPException:
+        raise
     except ValueError as ve:
         raise HTTPException(status_code=400, detail=str(ve))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Document ingestion failed: {str(e)}")
+    except Exception:
+        logger.exception("Document ingestion failed for ticker=%s", ticker)
+        raise HTTPException(status_code=500, detail="Document ingestion failed.")
 
-@router.get("/documents", response_model=List[DocumentItem])
+@router.get("/documents", response_model=List[DocumentItem], dependencies=[Depends(require_auth)])
 def list_documents(
     ticker: Optional[str] = None,
     doc_type: Optional[str] = None,
@@ -196,7 +400,7 @@ def list_documents(
     """List ingested documents with metadata and extracted text snippets."""
     query = db.query(UnstructuredDocument)
     if ticker:
-        query = query.filter(UnstructuredDocument.ticker == ticker.upper())
+        query = query.filter(UnstructuredDocument.ticker == _safe_ticker_param(ticker))
     if doc_type:
         query = query.filter(UnstructuredDocument.doc_type == doc_type.upper())
     return query.order_by(UnstructuredDocument.uploaded_at.desc()).all()
@@ -205,7 +409,7 @@ def list_documents(
 # Structured Financial Metrics Engine (All 10 Core Metrics)
 # ============================================================================
 
-@router.get("/metrics/{ticker}", response_model=List[StructuredMetricItem])
+@router.get("/metrics/{ticker}", response_model=List[StructuredMetricItem], dependencies=[Depends(require_auth)])
 def get_company_metrics(
     ticker: str,
     period_type: str = Query("ANNUAL", description="ANNUAL or QUARTERLY"),
@@ -224,20 +428,22 @@ def get_company_metrics(
     - ROE
     - ROA
     """
-    timeline = MetricsEngine.get_metrics_timeline(db, ticker, period_type.upper())
+    t_clean = _safe_ticker_param(ticker)
+    timeline = MetricsEngine.get_metrics_timeline(db, t_clean, period_type.upper())
     if not timeline:
         # Check if company exists; if so but no metrics, return empty
-        comp = db.query(Company).filter(Company.ticker == ticker.upper()).first()
+        comp = db.query(Company).filter(Company.ticker == t_clean).first()
         if not comp:
-            raise HTTPException(status_code=404, detail=f"Company {ticker} not found. Please ingest first.")
+            raise HTTPException(status_code=404, detail=f"Company {t_clean} not found. Please ingest first.")
     return timeline
 
-@router.get("/metrics/{ticker}/summary")
+@router.get("/metrics/{ticker}/summary", dependencies=[Depends(require_auth)])
 def get_metrics_summary(ticker: str, db: Session = Depends(get_db)):
     """Executive high-level summary of financial health and 5-year growth rates."""
-    comp = db.query(Company).filter(Company.ticker == ticker.upper()).first()
+    t_clean = _safe_ticker_param(ticker)
+    comp = db.query(Company).filter(Company.ticker == t_clean).first()
     if not comp:
-        raise HTTPException(status_code=404, detail=f"Company {ticker} not found.")
+        raise HTTPException(status_code=404, detail=f"Company {t_clean} not found.")
 
     annual_metrics = db.query(StructuredMetric).filter(
         StructuredMetric.company_id == comp.id,
@@ -285,33 +491,34 @@ def get_metrics_summary(ticker: str, db: Session = Depends(get_db)):
 # Automated Report Monitoring & Scheduler
 # ============================================================================
 
-@router.get("/scheduler/status", response_model=SchedulerStatusResponse)
+@router.get("/scheduler/status", response_model=SchedulerStatusResponse, dependencies=[Depends(require_auth)])
 def get_scheduler_status():
     """Returns current status of automated report watcher and audit summary."""
     return SchedulerService.get_status()
 
-@router.post("/scheduler/check-now")
+@router.post("/scheduler/check-now", dependencies=[Depends(require_role("admin"))])
 def trigger_immediate_check(ticker: Optional[str] = None, db: Session = Depends(get_db)):
     """Immediately checks for newly available reports across tracked companies."""
-    results = SchedulerService.run_update_check(db, ticker)
+    t_clean = _safe_ticker_param(ticker) if ticker else None
+    results = SchedulerService.run_update_check(db, t_clean)
     return {"status": "SUCCESS", "message": "Manual check completed", "results": results}
 
-@router.post("/scheduler/simulate-new-report")
+@router.post("/scheduler/simulate-new-report", dependencies=[Depends(require_role("admin"))])
 def simulate_new_report(ticker: str, report_type: str = "QUARTERLY_REPORT_10Q", quarter: Optional[str] = None, db: Session = Depends(get_db)):
     """
     Simulates a new quarterly or annual filing publication
     to test automated detection, ingestion, and metric recalculation.
     """
-    return SchedulerService.simulate_new_report_release(db, ticker, report_type, quarter)
+    return SchedulerService.simulate_new_report_release(db, _safe_ticker_param(ticker), report_type, quarter)
 
-@router.post("/scheduler/interval")
+@router.post("/scheduler/interval", dependencies=[Depends(require_role("admin"))])
 def set_scheduler_interval(minutes: int = Query(..., ge=1, le=1440)):
     """Configure automated polling interval in minutes."""
     SchedulerService.set_interval(minutes)
     return {"status": "SUCCESS", "poll_interval_minutes": minutes}
 
-@router.get("/scheduler/logs", response_model=List[UpdateLogItem])
-def get_update_logs(limit: int = 50, db: Session = Depends(get_db)):
+@router.get("/scheduler/logs", response_model=List[UpdateLogItem], dependencies=[Depends(require_auth)])
+def get_update_logs(limit: int = Query(50, ge=1, le=500), db: Session = Depends(get_db)):
     """Audit log of automated checks, new reports detected, and metrics updates."""
     return db.query(UpdateLog).order_by(UpdateLog.created_at.desc()).limit(limit).all()
 
@@ -319,7 +526,7 @@ def get_update_logs(limit: int = 50, db: Session = Depends(get_db)):
 # External Market Intelligence Collection
 # ============================================================================
 
-@router.get("/market-intelligence/sentiment-status")
+@router.get("/market-intelligence/sentiment-status", dependencies=[Depends(require_auth)])
 def sentiment_status_endpoint():
     """Phase 3: FinBERT availability (labelled lexicon fallback otherwise)."""
     from backend.app.services.sentiment_service import finbert_status
@@ -327,15 +534,15 @@ def sentiment_status_endpoint():
     return finbert_status()
 
 
-@router.get("/market-intelligence/sentiment/{ticker}")
+@router.get("/market-intelligence/sentiment/{ticker}", dependencies=[Depends(require_auth)])
 def ticker_sentiment_endpoint(ticker: str, db: Session = Depends(get_db)):
     """Phase 3: aggregate FinBERT news sentiment for a ticker."""
     from backend.app.services.sentiment_service import ticker_sentiment
 
-    return ticker_sentiment(db, ticker)
+    return ticker_sentiment(db, _safe_ticker_param(ticker))
 
 
-@router.get("/market-intelligence/overview", response_model=MarketIntelligenceDashboardResponse)
+@router.get("/market-intelligence/overview", response_model=MarketIntelligenceDashboardResponse, dependencies=[Depends(require_auth)])
 def get_market_intelligence_overview(db: Session = Depends(get_db)):
     """
     Overview scorecard for Section 2.2:
@@ -343,7 +550,7 @@ def get_market_intelligence_overview(db: Session = Depends(get_db)):
     """
     return MarketIntelligenceService.get_dashboard_summary(db)
 
-@router.get("/market-intelligence/indicators", response_model=List[EconomicIndicatorItem])
+@router.get("/market-intelligence/indicators", response_model=List[EconomicIndicatorItem], dependencies=[Depends(require_auth)])
 def get_economic_indicators(
     category: Optional[str] = Query(None, description="EXCHANGE_RATE, INFLATION_RATE, INTEREST_RATE, COMMODITY_PRICE, STOCK_INDEX, INDUSTRY_GROWTH"),
     db: Session = Depends(get_db)
@@ -361,7 +568,7 @@ def get_economic_indicators(
         query = query.filter(EconomicIndicator.category == category.upper())
     return query.order_by(EconomicIndicator.category.asc(), EconomicIndicator.name.asc()).all()
 
-@router.post("/market-intelligence/indicators/sync")
+@router.post("/market-intelligence/indicators/sync", dependencies=[Depends(require_role("analyst", "admin"))])
 def sync_economic_indicators(db: Session = Depends(get_db)):
     """
     Triggers continuous / live collection of external economic indicators.
@@ -369,7 +576,7 @@ def sync_economic_indicators(db: Session = Depends(get_db)):
     res = MarketIntelligenceService.collect_all_indicators(db)
     return res
 
-@router.get("/market-intelligence/events", response_model=List[MarketEventItem])
+@router.get("/market-intelligence/events", response_model=List[MarketEventItem], dependencies=[Depends(require_auth)])
 def get_market_events(
     impact_category: Optional[str] = Query(None, description="FINANCIAL, REGULATORY, POLITICAL, ENVIRONMENTAL, SUPPLY_CHAIN, COMPETITIVE"),
     event_type: Optional[str] = Query(None, description="TARIFF_CHANGE, TRADE_RESTRICTION, SANCTION, IMPORT_EXPORT_CURB, TAX_POLICY, GOVERNMENT_REGULATION, NEWS_ARTICLE, MARKET_REPORT"),
@@ -378,7 +585,7 @@ def get_market_events(
     db: Session = Depends(get_db)
 ):
     """
-    , Retrieves geopolitical/regulatory events, news, and market reports
+    Retrieves geopolitical/regulatory events, news, and market reports
     filtered by impact category and event type.
     """
     MarketIntelligenceService.seed_initial_events_if_empty(db)
@@ -393,7 +600,7 @@ def get_market_events(
 
     return query.order_by(MarketIntelligenceEvent.event_date.desc()).limit(limit).all()
 
-@router.post("/market-intelligence/events", response_model=MarketEventItem)
+@router.post("/market-intelligence/events", response_model=MarketEventItem, dependencies=[Depends(require_role("analyst", "admin"))])
 def create_market_event(req: CreateMarketEventRequest, db: Session = Depends(get_db)):
     """
     Ingests a new geopolitical, regulatory, or market intelligence event.
@@ -440,7 +647,7 @@ def create_market_event(req: CreateMarketEventRequest, db: Session = Depends(get
     db.refresh(new_event)
     return new_event
 
-@router.post("/market-intelligence/classify", response_model=ClassifyEventResponse)
+@router.post("/market-intelligence/classify", response_model=ClassifyEventResponse, dependencies=[Depends(require_auth)])
 def classify_market_event(req: ClassifyEventRequest):
     """
     Live NLP & Heuristic Event Impact Classifier.
@@ -457,7 +664,7 @@ def classify_market_event(req: ClassifyEventRequest):
         raise HTTPException(status_code=400, detail="Text cannot be empty.")
     return MarketIntelligenceService.classify_external_event(req.text)
 
-@router.get("/market-intelligence/news", response_model=List[MarketEventItem])
+@router.get("/market-intelligence/news", response_model=List[MarketEventItem], dependencies=[Depends(require_auth)])
 def get_market_news_and_reports(
     limit: int = Query(30, ge=1, le=100),
     db: Session = Depends(get_db)
@@ -471,7 +678,7 @@ def get_market_news_and_reports(
     )
     return query.order_by(MarketIntelligenceEvent.event_date.desc()).limit(limit).all()
 
-@router.post("/market-intelligence/news/sync")
+@router.post("/market-intelligence/news/sync", dependencies=[Depends(require_role("analyst", "admin"))])
 def sync_market_news(db: Session = Depends(get_db)):
     """
     Triggers live collection of recent market news and analytical reports.
@@ -479,7 +686,7 @@ def sync_market_news(db: Session = Depends(get_db)):
     count = MarketIntelligenceService.collect_live_market_news(db)
     return {"status": "SUCCESS", "articles_collected": count}
 
-@router.get("/market-intelligence/impact-matrix")
+@router.get("/market-intelligence/impact-matrix", dependencies=[Depends(require_auth)])
 def get_impact_matrix(db: Session = Depends(get_db)):
     """
     Generates an impact category distribution matrix across severities.
@@ -502,7 +709,7 @@ def get_impact_matrix(db: Session = Depends(get_db)):
 # Knowledge Management and RAG
 # ============================================================================
 
-@router.get("/rag/status", response_model=RAGStatusResponse)
+@router.get("/rag/status", response_model=RAGStatusResponse, dependencies=[Depends(require_auth)])
 def get_rag_status(db: Session = Depends(get_db)):
     """
     Returns persistent vector storage status, chunk counts,
@@ -510,7 +717,7 @@ def get_rag_status(db: Session = Depends(get_db)):
     """
     return RAGService.get_rag_status(db)
 
-@router.post("/rag/index/{document_id}")
+@router.post("/rag/index/{document_id}", dependencies=[Depends(require_role("admin"))])
 def index_document(document_id: int, force: bool = Query(False), db: Session = Depends(get_db)):
     """
     Explicitly trigger persistent vector indexing for a document.
@@ -518,12 +725,15 @@ def index_document(document_id: int, force: bool = Query(False), db: Session = D
     """
     try:
         return RAGService.index_document(db=db, document_id=document_id, force=force)
+    except HTTPException:
+        raise
     except ValueError as ve:
         raise HTTPException(status_code=404, detail=str(ve))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Indexing failed: {str(e)}")
+    except Exception:
+        logger.exception("Indexing failed for document_id=%s", document_id)
+        raise HTTPException(status_code=500, detail="Document indexing failed.")
 
-@router.post("/rag/index-all", response_model=RAGIndexAllResponse)
+@router.post("/rag/index-all", response_model=RAGIndexAllResponse, dependencies=[Depends(require_role("admin"))])
 def index_all_documents(force: bool = Query(False), db: Session = Depends(get_db)):
     """
     Indexes / synchronizes all unstructured documents in the knowledge base.
@@ -531,10 +741,13 @@ def index_all_documents(force: bool = Query(False), db: Session = Depends(get_db
     """
     try:
         return RAGService.index_all_unindexed(db=db, force=force)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Backfill indexing failed: {str(e)}")
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Backfill indexing failed")
+        raise HTTPException(status_code=500, detail="Backfill indexing failed.")
 
-@router.post("/rag/search", response_model=RAGSearchResponse)
+@router.post("/rag/search", response_model=RAGSearchResponse, dependencies=[Depends(require_auth)])
 def search_semantic_evidence(req: RAGSearchRequest, db: Session = Depends(get_db)):
     """
     Semantic Evidence Retrieval.
@@ -558,10 +771,15 @@ def search_semantic_evidence(req: RAGSearchRequest, db: Session = Depends(get_db
             min_similarity=req.min_similarity or 0.35,
             top_k=req.top_k or 5
         )
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Semantic retrieval failed: {str(e)}")
+    except HTTPException:
+        raise
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception:
+        logger.exception("Semantic retrieval failed for ticker=%s", req.ticker)
+        raise HTTPException(status_code=500, detail="Semantic retrieval failed.")
 
-@router.post("/rag/recommend", response_model=RAGRecommendResponse)
+@router.post("/rag/recommend", response_model=RAGRecommendResponse, dependencies=[Depends(require_auth)])
 def generate_grounded_recommendation(req: RAGRecommendRequest, db: Session = Depends(get_db)):
     """
     Grounded Financial Recommendations & RAG Synthesis.
@@ -585,15 +803,20 @@ def generate_grounded_recommendation(req: RAGRecommendRequest, db: Session = Dep
             min_similarity=req.min_similarity if req.min_similarity is not None else 0.68,
             top_k=req.top_k or 5
         )
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Recommendation synthesis failed: {str(e)}")
+    except HTTPException:
+        raise
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception:
+        logger.exception("RAG recommendation synthesis failed for ticker=%s", req.ticker)
+        raise HTTPException(status_code=500, detail="Recommendation synthesis failed.")
 
 
 # ============================================================================
 # Multi-Agent Orchestration
 # ============================================================================
 
-@router.get("/agents", response_model=List[AgentMetadataItem])
+@router.get("/agents", response_model=List[AgentMetadataItem], dependencies=[Depends(require_auth)])
 def list_agents():
     """
     The platform shall support multiple specialized AI agents.
@@ -609,14 +832,14 @@ def list_agents():
     """
     return AgentRegistry.list_agents()
 
-@router.get("/agents/telemetry")
+@router.get("/agents/telemetry", dependencies=[Depends(require_auth)])
 def agents_telemetry_endpoint(limit: int = Query(50, ge=1, le=200), db: Session = Depends(get_db)):
     """Aggregated agent execution time, success rate, schema validity, and evidence quality."""
     from backend.app.services.evidence_agents import get_agent_telemetry_summary
 
     return get_agent_telemetry_summary(db, limit=limit)
 
-@router.get("/agents/{agent_id}", response_model=AgentMetadataItem)
+@router.get("/agents/{agent_id}", response_model=AgentMetadataItem, dependencies=[Depends(require_auth)])
 def get_agent_details(agent_id: str):
     """Retrieve metadata and capabilities for a specific specialized agent."""
     agent = AgentRegistry.get_agent(agent_id)
@@ -624,7 +847,7 @@ def get_agent_details(agent_id: str):
         raise HTTPException(status_code=404, detail=f"Specialized agent '{agent_id}' not found.")
     return agent.get_metadata()
 
-@router.post("/agents/{agent_id}/run", response_model=AgentResultResponse)
+@router.post("/agents/{agent_id}/run", response_model=AgentResultResponse, dependencies=[Depends(require_role("analyst", "admin"))])
 def run_individual_agent(agent_id: str, req: AgentRunRequest, db: Session = Depends(get_db)):
     """
     to Executes an individual specialized AI agent on demand.
@@ -648,7 +871,7 @@ def run_individual_agent(agent_id: str, req: AgentRunRequest, db: Session = Depe
         error=result.error
     )
 
-@router.post("/orchestration/run", response_model=OrchestrationRunResponse)
+@router.post("/orchestration/run", response_model=OrchestrationRunResponse, dependencies=[Depends(require_role("analyst", "admin"))])
 def run_orchestration(req: OrchestrationRunRequest, db: Session = Depends(get_db)):
     """
     The Orchestrator Agent shall coordinate all agents.
@@ -660,7 +883,8 @@ def run_orchestration(req: OrchestrationRunRequest, db: Session = Depends(get_db
 
     result = orchestrator.run(ctx)
     if result.status == "FAILED":
-        raise HTTPException(status_code=500, detail=f"Multi-agent orchestration failed: {result.error}")
+        logger.error("Multi-agent orchestration failed for %s: %s", req.ticker, result.error)
+        raise HTTPException(status_code=500, detail="Multi-agent orchestration failed.")
 
     dossier = result.data
     return OrchestrationRunResponse(
@@ -681,7 +905,7 @@ def run_orchestration(req: OrchestrationRunRequest, db: Session = Depends(get_db
         orchestrator_metadata=dossier.get("orchestrator_metadata", {})
     )
 
-@router.get("/orchestration/runs", response_model=List[OrchestrationHistoryItem])
+@router.get("/orchestration/runs", response_model=List[OrchestrationHistoryItem], dependencies=[Depends(require_auth)])
 def get_orchestration_history(
     ticker: Optional[str] = Query(None, description="Optional filter by ticker symbol"),
     limit: int = Query(20, ge=1, le=100),
@@ -690,11 +914,11 @@ def get_orchestration_history(
     """Returns chronological audit logs and dossiers of previous multi-agent orchestration runs."""
     q = db.query(OrchestrationRun)
     if ticker:
-        q = q.filter(OrchestrationRun.ticker == ticker.upper().strip())
+        q = q.filter(OrchestrationRun.ticker == _safe_ticker_param(ticker))
     runs = q.order_by(OrchestrationRun.created_at.desc()).limit(limit).all()
     return runs
 
-@router.get("/orchestration/runs/{run_id}")
+@router.get("/orchestration/runs/{run_id}", dependencies=[Depends(require_auth)])
 def get_orchestration_run_detail(run_id: str, db: Session = Depends(get_db)):
     """Retrieves full serialized multi-agent dossier and granular agent execution traces for a run ID."""
     run = db.query(OrchestrationRun).filter(OrchestrationRun.run_id == run_id).first()
@@ -734,14 +958,14 @@ def get_orchestration_run_detail(run_id: str, db: Session = Depends(get_db)):
         ]
     }
 
-@router.get("/crewai/status")
+@router.get("/crewai/status", dependencies=[Depends(require_auth)])
 def crewai_status_endpoint():
     """CrewAI/Gemini readiness: dependencies + API key, without making calls."""
     from backend.app.services.crewai_orchestrator import crewai_status
     return crewai_status()
 
 
-@router.post("/crewai/run")
+@router.post("/crewai/run", dependencies=[Depends(require_role("analyst", "admin"))])
 def run_crewai_analysis(req: OrchestrationRunRequest, db: Session = Depends(get_db)):
     """
     LLM-narrated financial analysis using CrewAI + LangChain + Gemini.
@@ -788,10 +1012,10 @@ def run_crewai_analysis(req: OrchestrationRunRequest, db: Session = Depends(get_
     return result
 
 
-@router.get("/orchestration/latest/{ticker}")
+@router.get("/orchestration/latest/{ticker}", dependencies=[Depends(require_auth)])
 def get_latest_orchestration_for_ticker(ticker: str, db: Session = Depends(get_db)):
     """Retrieves the latest available multi-agent dossier for a specific company."""
-    t_clean = ticker.upper().strip()
+    t_clean = _safe_ticker_param(ticker)
     run = (
         db.query(OrchestrationRun)
         .filter(OrchestrationRun.ticker == t_clean)
@@ -823,7 +1047,7 @@ def get_latest_orchestration_for_ticker(ticker: str, db: Session = Depends(get_d
 # Predictive Analytics
 # ============================================================================
 
-@router.post("/predictions/run", response_model=PredictionRunResponse)
+@router.post("/predictions/run", response_model=PredictionRunResponse, dependencies=[Depends(require_role("analyst", "admin"))])
 def run_prediction_endpoint(req: PredictionRunRequest, db: Session = Depends(get_db)):
     """
     Predict future business performance.
@@ -840,24 +1064,28 @@ def run_prediction_endpoint(req: PredictionRunRequest, db: Session = Depends(get
             horizon=req.horizon
         )
         return result
+    except HTTPException:
+        raise
     except ValueError as ve:
         raise HTTPException(status_code=400, detail=str(ve))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Prediction run failed: {str(e)}")
+    except Exception:
+        logger.exception("Prediction run failed for %s", req.ticker)
+        raise HTTPException(status_code=500, detail="Prediction run failed.")
 
-@router.get("/predictions/{ticker}", response_model=List[PredictionHistoryItem])
+@router.get("/predictions/{ticker}", response_model=List[PredictionHistoryItem], dependencies=[Depends(require_auth)])
 def get_prediction_history(ticker: str, limit: int = Query(20, ge=1, le=100), db: Session = Depends(get_db)):
     """Lists past ML prediction runs for a company ticker."""
+    t_clean = _safe_ticker_param(ticker)
     runs = (
         db.query(PredictionRun)
-        .filter(PredictionRun.ticker == ticker.upper())
+        .filter(PredictionRun.ticker == t_clean)
         .order_by(PredictionRun.created_at.desc())
         .limit(limit)
         .all()
     )
     return runs
 
-@router.get("/predictions/run/{run_id}")
+@router.get("/predictions/run/{run_id}", dependencies=[Depends(require_auth)])
 def get_prediction_run_detail(run_id: str, db: Session = Depends(get_db)):
     """Retrieves full model comparison, historical points, and multi-model forecast curves."""
     run = db.query(PredictionRun).filter(PredictionRun.run_id == run_id).first()
@@ -879,23 +1107,29 @@ def get_prediction_run_detail(run_id: str, db: Session = Depends(get_db)):
         "retrained_at": run.retrained_at.isoformat() if run.retrained_at else None
     }
 
-@router.post("/predictions/retrain/{ticker}")
+@router.post("/predictions/retrain/{ticker}", dependencies=[Depends(require_role("admin"))])
 def retrain_models_endpoint(ticker: str, db: Session = Depends(get_db)):
     """
     Retrains prediction models across all metrics using latest financial data.
     Updates model registry and logs audit timestamps.
     """
+    t_clean = _safe_ticker_param(ticker)
     try:
-        return PredictionEngine.retrain_models(db=db, ticker=ticker)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Model retraining failed: {str(e)}")
+        return PredictionEngine.retrain_models(db=db, ticker=t_clean)
+    except HTTPException:
+        raise
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception:
+        logger.exception("Model retraining failed for %s", t_clean)
+        raise HTTPException(status_code=500, detail="Model retraining failed.")
 
 
 # ============================================================================
 # Scenario Analysis
 # ============================================================================
 
-@router.get("/scenarios/types")
+@router.get("/scenarios/types", dependencies=[Depends(require_auth)])
 def get_scenario_types():
     """
     Lists all 5 supported what-if simulation types with parameter schemas:
@@ -907,7 +1141,7 @@ def get_scenario_types():
     """
     return ScenarioAnalysisEngine.get_supported_types()
 
-@router.post("/scenarios/run", response_model=ScenarioRunResponse)
+@router.post("/scenarios/run", response_model=ScenarioRunResponse, dependencies=[Depends(require_role("analyst", "admin"))])
 def run_scenario_endpoint(req: ScenarioRunRequest, db: Session = Depends(get_db)):
     """
     What-If Analysis Engine.
@@ -922,12 +1156,15 @@ def run_scenario_endpoint(req: ScenarioRunRequest, db: Session = Depends(get_db)
             scenario_type=req.scenario_type,
             parameters=req.parameters
         )
+    except HTTPException:
+        raise
     except ValueError as ve:
         raise HTTPException(status_code=400, detail=str(ve))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Scenario analysis failed: {str(e)}")
+    except Exception:
+        logger.exception("Scenario analysis failed for %s", req.ticker)
+        raise HTTPException(status_code=500, detail="Scenario analysis failed.")
 
-@router.post("/scenarios/monte-carlo")
+@router.post("/scenarios/monte-carlo", dependencies=[Depends(require_role("analyst", "admin"))])
 def monte_carlo_endpoint(req: MonteCarloRequest, db: Session = Depends(get_db)):
     """Phase 5: Monte Carlo revenue/profit simulation with percentiles."""
     from backend.app.services.monte_carlo import monte_carlo
@@ -938,12 +1175,12 @@ def monte_carlo_endpoint(req: MonteCarloRequest, db: Session = Depends(get_db)):
     )
 
 
-@router.get("/scenarios/{ticker}", response_model=List[ScenarioHistoryItem])
+@router.get("/scenarios/{ticker}", response_model=List[ScenarioHistoryItem], dependencies=[Depends(require_auth)])
 def list_company_scenarios(ticker: str, limit: int = Query(20, ge=1, le=100), db: Session = Depends(get_db)):
     """Lists historical what-if simulations executed for a company ticker."""
-    return ScenarioAnalysisEngine.list_scenarios(db=db, ticker=ticker, limit=limit)
+    return ScenarioAnalysisEngine.list_scenarios(db=db, ticker=_safe_ticker_param(ticker), limit=limit)
 
-@router.get("/scenarios/run/{run_id}")
+@router.get("/scenarios/run/{run_id}", dependencies=[Depends(require_auth)])
 def get_scenario_run_detail(run_id: str, db: Session = Depends(get_db)):
     """Granular quantitative shock matrix and LLM narrative for a specific scenario simulation."""
     res = ScenarioAnalysisEngine.get_scenario(db=db, run_id=run_id)
@@ -956,7 +1193,7 @@ def get_scenario_run_detail(run_id: str, db: Session = Depends(get_db)):
 # Recommendation Generation
 # ============================================================================
 
-@router.post("/recommendations/generate", response_model=RecommendationReportResponse)
+@router.post("/recommendations/generate", response_model=RecommendationReportResponse, dependencies=[Depends(require_role("analyst", "admin"))])
 def generate_recommendations_endpoint(req: RecommendationGenerateRequest, db: Session = Depends(get_db)):
     """
     The platform shall generate strategic recommendations.
@@ -976,17 +1213,20 @@ def generate_recommendations_endpoint(req: RecommendationGenerateRequest, db: Se
             ticker=req.ticker,
             context_params=req.parameters
         )
+    except HTTPException:
+        raise
     except ValueError as ve:
         raise HTTPException(status_code=400, detail=str(ve))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Strategic recommendation generation failed: {str(e)}")
+    except Exception:
+        logger.exception("Strategic recommendation generation failed for %s", req.ticker)
+        raise HTTPException(status_code=500, detail="Strategic recommendation generation failed.")
 
-@router.get("/recommendations/{ticker}", response_model=List[RecommendationHistoryItem])
+@router.get("/recommendations/{ticker}", response_model=List[RecommendationHistoryItem], dependencies=[Depends(require_auth)])
 def list_company_recommendations(ticker: str, limit: int = Query(20, ge=1, le=100), db: Session = Depends(get_db)):
     """List chronological strategic recommendation dossiers for a company."""
-    return RecommendationService.list_reports(db=db, ticker=ticker, limit=limit)
+    return RecommendationService.list_reports(db=db, ticker=_safe_ticker_param(ticker), limit=limit)
 
-@router.get("/recommendations/report/{report_id}")
+@router.get("/recommendations/report/{report_id}", dependencies=[Depends(require_auth)])
 def get_recommendation_report_detail(report_id: str, db: Session = Depends(get_db)):
     """to Retrieves full strategic blueprint, executive summary, and 6-pillar action items."""
     report = RecommendationService.get_report(db=db, report_id=report_id)
@@ -994,12 +1234,13 @@ def get_recommendation_report_detail(report_id: str, db: Session = Depends(get_d
         raise HTTPException(status_code=404, detail=f"Recommendation report '{report_id}' not found.")
     return report
 
-@router.get("/recommendations/latest/{ticker}")
+@router.get("/recommendations/latest/{ticker}", dependencies=[Depends(require_auth)])
 def get_latest_recommendation_endpoint(ticker: str, db: Session = Depends(get_db)):
     """Retrieves the most recent strategic recommendations for a company."""
-    report = RecommendationService.get_latest_report(db=db, ticker=ticker)
+    t_clean = _safe_ticker_param(ticker)
+    report = RecommendationService.get_latest_report(db=db, ticker=t_clean)
     if not report:
-        return {"status": "NO_PREVIOUS_REPORT", "ticker": ticker.upper(), "report": None}
+        return {"status": "NO_PREVIOUS_REPORT", "ticker": t_clean, "report": None}
     return {"status": "FOUND", "report": report}
 
 
@@ -1007,7 +1248,7 @@ def get_latest_recommendation_endpoint(ticker: str, db: Session = Depends(get_db
 # Explainable AI & SHAP Attribution
 # ============================================================================
 
-@router.post("/explainability/prediction", response_model=PredictionExplainResponse)
+@router.post("/explainability/prediction", response_model=PredictionExplainResponse, dependencies=[Depends(require_role("analyst", "admin"))])
 def explain_prediction_endpoint(req: PredictionExplainRequest, db: Session = Depends(get_db)):
     """
     The system shall provide explainability for predictions.
@@ -1022,12 +1263,17 @@ def explain_prediction_endpoint(req: PredictionExplainRequest, db: Session = Dep
             forecast_type=req.forecast_type,
             horizon=req.horizon
         )
+    except HTTPException:
+        raise
     except ValueError as ve:
         raise HTTPException(status_code=400, detail=str(ve))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Prediction explainability failed: {str(e)}")
+    except (ImportError, RuntimeError) as dep_err:
+        raise HTTPException(status_code=503, detail=f"Explainability engine unavailable: {dep_err}")
+    except Exception:
+        logger.exception("Prediction explainability failed for %s", req.ticker)
+        raise HTTPException(status_code=500, detail="Prediction explainability failed.")
 
-@router.post("/explainability/recommendation", response_model=RecommendationExplainResponse)
+@router.post("/explainability/recommendation", response_model=RecommendationExplainResponse, dependencies=[Depends(require_role("analyst", "admin"))])
 def explain_recommendations_endpoint(req: PredictionExplainRequest, db: Session = Depends(get_db)):
     """
     The system shall identify key drivers influencing recommendations.
@@ -1036,33 +1282,41 @@ def explain_recommendations_endpoint(req: PredictionExplainRequest, db: Session 
     """
     try:
         return ExplainabilityEngine.explain_recommendations(db=db, ticker=req.ticker)
+    except HTTPException:
+        raise
     except ValueError as ve:
         raise HTTPException(status_code=400, detail=str(ve))
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Recommendation explainability failed: {str(e)}")
+    except Exception:
+        logger.exception("Recommendation explainability failed for %s", req.ticker)
+        raise HTTPException(status_code=500, detail="Recommendation explainability failed.")
 
-@router.get("/explainability/traceability/{ticker}", response_model=TraceabilityMapResponse)
+@router.get("/explainability/traceability/{ticker}", response_model=TraceabilityMapResponse, dependencies=[Depends(require_auth)])
 def get_source_traceability_endpoint(ticker: str, db: Session = Depends(get_db)):
     """
     The system shall provide traceability to source documents.
     Returns verifiable primary source filings, extracted excerpts, page numbers, and SHA-256 hashes.
     """
+    t_clean = _safe_ticker_param(ticker)
     try:
-        citations = ExplainabilityEngine._find_traceability_citations(db=db, ticker=ticker, topic="ALL")
+        citations = ExplainabilityEngine._find_traceability_citations(db=db, ticker=t_clean, topic="ALL")
         return {
-            "ticker": ticker.upper(),
+            "ticker": t_clean,
             "total_documents": len(citations),
             "citations": citations
         }
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Traceability audit failed: {str(e)}")
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Traceability audit failed for %s", t_clean)
+        raise HTTPException(status_code=500, detail="Traceability audit failed.")
 
-@router.get("/explainability/history/{ticker}")
+@router.get("/explainability/history/{ticker}", dependencies=[Depends(require_auth)])
 def list_explainability_history(ticker: str, limit: int = Query(20, ge=1, le=100), db: Session = Depends(get_db)):
     """Lists past explainability audits and SHAP runs."""
+    t_clean = _safe_ticker_param(ticker)
     runs = (
         db.query(ExplainabilityRun)
-        .filter(ExplainabilityRun.ticker == ticker.upper())
+        .filter(ExplainabilityRun.ticker == t_clean)
         .order_by(ExplainabilityRun.created_at.desc())
         .limit(limit)
         .all()
@@ -1081,23 +1335,11 @@ def list_explainability_history(ticker: str, limit: int = Query(20, ge=1, le=100
     ]
 
 
-
-
-
 # ============================================================================
-# to Impact Assessment Engine
+# Impact Assessment Engine
 # ============================================================================
 
-from pydantic import BaseModel as _BaseModel
-
-
-class ImpactAssessmentRequest(_BaseModel):
-    ticker: str
-    include_sample: bool = False
-    max_events: int = 50
-
-
-@router.post("/impact-assessment/run")
+@router.post("/impact-assessment/run", dependencies=[Depends(require_role("analyst", "admin"))])
 def run_impact_assessment(req: ImpactAssessmentRequest, db: Session = Depends(get_db)):
     """
     Assess stored external events against one company and
@@ -1114,7 +1356,7 @@ def run_impact_assessment(req: ImpactAssessmentRequest, db: Session = Depends(ge
     return result
 
 
-@router.get("/impact-assessment/history")
+@router.get("/impact-assessment/history", dependencies=[Depends(require_auth)])
 def impact_assessment_history(
     ticker: Optional[str] = None,
     limit: int = Query(20, ge=1, le=100),
@@ -1122,20 +1364,15 @@ def impact_assessment_history(
 ):
     from backend.app.services.impact_assessment import ImpactAssessmentService
 
-    return ImpactAssessmentService.history(db, ticker=ticker, limit=limit)
+    t_clean = _safe_ticker_param(ticker) if ticker else None
+    return ImpactAssessmentService.history(db, ticker=t_clean, limit=limit)
 
 
 # ============================================================================
-# to Multilingual Chat
+# Multilingual Chat
 # ============================================================================
 
-class ChatRequest(_BaseModel):
-    message: str
-    ticker: Optional[str] = None
-    language: Optional[str] = None
-
-
-@router.get("/chat/languages")
+@router.get("/chat/languages", dependencies=[Depends(require_auth)])
 def chat_languages():
     """languages the chat can detect and answer in."""
     from backend.app.services.chat_service import ChatService
@@ -1143,7 +1380,7 @@ def chat_languages():
     return ChatService.supported_languages()
 
 
-@router.post("/chat")
+@router.post("/chat", dependencies=[Depends(require_auth)])
 def chat_ask(req: ChatRequest, db: Session = Depends(get_db)):
     """
     Ask a financial question in your own language and get a
@@ -1160,13 +1397,7 @@ def chat_ask(req: ChatRequest, db: Session = Depends(get_db)):
 # Core Reliability: production-data repair + production-model SHAP
 # ============================================================================
 
-class RepairRequest(_BaseModel):
-    apply: bool = False
-    index: bool = False
-    sec_tickers: List[str] = []
-
-
-@router.post("/rag/repair")
+@router.post("/rag/repair", dependencies=[Depends(require_role("admin"))])
 def rag_repair(req: RepairRequest, db: Session = Depends(get_db)):
     """
     Quarantine mislabelled/duplicate/sample documents, label seeded demo
@@ -1179,63 +1410,66 @@ def rag_repair(req: RepairRequest, db: Session = Depends(get_db)):
         db,
         apply=req.apply,
         index=req.index,
-        sec_tickers=[t.upper() for t in req.sec_tickers],
+        sec_tickers=req.sec_tickers,
     )
 
 
-@router.get("/predictions/ml-forecast/{ticker}")
+@router.get("/predictions/ml-forecast/{ticker}", dependencies=[Depends(require_auth)])
 def ml_forecast_endpoint(ticker: str, db: Session = Depends(get_db)):
     """Phase 2: ML profit-growth forecast with prediction intervals,
     historical walk-forward performance and OOD reliability."""
     from backend.app.services.ml_forecast import predict_next_quarter_profit_growth
 
-    return predict_next_quarter_profit_growth(db, ticker)
+    return predict_next_quarter_profit_growth(db, _safe_ticker_param(ticker))
 
 
-@router.get("/predictions/phase2/{model}/{ticker}")
+@router.get("/predictions/phase2/{model}/{ticker}", dependencies=[Depends(require_auth)])
 def phase2_forecast_endpoint(model: str, ticker: str, db: Session = Depends(get_db)):
     """Phase 2 models: revenue_growth | profit_up | distress."""
     from backend.app.services.phase2_forecasts import phase2_forecast
 
-    return phase2_forecast(db, ticker, model)
+    return phase2_forecast(db, _safe_ticker_param(ticker), model)
 
 
-@router.get("/data-integration/status")
+@router.get("/data-integration/status", dependencies=[Depends(require_auth)])
 def data_integration_status_endpoint():
     from backend.app.services.data_integration import connector_status
-    return connector_status()
+    raw = connector_status()
+    return {
+        name: ({k: v for k, v in info.items() if k != "directory"} if isinstance(info, dict) else info)
+        for name, info in raw.items()
+    }
 
 
-@router.get("/data-integration/sec/{ticker}/submissions")
-def sec_submissions_endpoint(ticker: str, limit: int = 20):
+@router.get("/data-integration/sec/{ticker}/submissions", dependencies=[Depends(require_auth)])
+def sec_submissions_endpoint(ticker: str, limit: int = Query(20, ge=1, le=100)):
     from backend.app.services.data_integration import SECConnector
-    return SECConnector().submissions(ticker, limit=limit)
+    return SECConnector().submissions(_safe_ticker_param(ticker), limit=limit)
 
 
-@router.get("/data-integration/sec/{ticker}/company-facts")
-def sec_company_facts_endpoint(ticker: str, limit_per_concept: int = 12):
+@router.get("/data-integration/sec/{ticker}/company-facts", dependencies=[Depends(require_auth)])
+def sec_company_facts_endpoint(ticker: str, limit_per_concept: int = Query(12, ge=1, le=100)):
     from backend.app.services.data_integration import SECConnector
-    return SECConnector().company_facts(ticker, limit_per_concept=limit_per_concept)
+    return SECConnector().company_facts(_safe_ticker_param(ticker), limit_per_concept=limit_per_concept)
 
 
-@router.get("/data-integration/fred/{series_id}")
-def fred_endpoint(series_id: str, limit: int = 24):
+@router.get("/data-integration/fred/{series_id}", dependencies=[Depends(require_auth)])
+def fred_endpoint(series_id: str, limit: int = Query(24, ge=1, le=200)):
     from backend.app.services.data_integration import FREDConnector
     return FREDConnector().observations(series_id, limit=limit)
 
 
-@router.get("/data-integration/gdelt")
-def gdelt_endpoint(query: str, limit: int = 20, timespan: str = "7d"):
+@router.get("/data-integration/gdelt", dependencies=[Depends(require_auth)])
+def gdelt_endpoint(
+    query: str = Query(..., min_length=1, max_length=256),
+    limit: int = Query(20, ge=1, le=100),
+    timespan: str = Query("7d", max_length=16),
+):
     from backend.app.services.data_integration import GDELTConnector
     return GDELTConnector().search(query, limit=limit, timespan=timespan)
 
 
-class EvidenceAgentRequest(_BaseModel):
-    query: Optional[str] = None
-    features: Optional[dict] = None
-
-
-@router.post("/agents/evidence-weighted/{ticker}")
+@router.post("/agents/evidence-weighted/{ticker}", dependencies=[Depends(require_role("analyst", "admin"))])
 def evidence_weighted_agents_endpoint(
     ticker: str,
     req: EvidenceAgentRequest,
@@ -1244,16 +1478,13 @@ def evidence_weighted_agents_endpoint(
     """Roadmap Phase 4 evidence-weighted supervisor with abstention and telemetry."""
     from backend.app.services.evidence_agents import EvidenceSupervisor, persist_evidence_run
 
-    result = EvidenceSupervisor().run(ticker, query=req.query, features=req.features)
+    t_clean = _safe_ticker_param(ticker)
+    result = EvidenceSupervisor().run(t_clean, query=req.query, features=req.features)
     persist_evidence_run(db, result)
     return result
 
 
-class Phase3PredictionRequest(_BaseModel):
-    features: dict
-
-
-@router.get("/predictions/phase3/status")
+@router.get("/predictions/phase3/status", dependencies=[Depends(require_auth)])
 def phase3_status_endpoint():
     """Phase 3 candidate model artifact status; not a production replacement."""
     from backend.app.services.phase3_inference import phase3_model_status
@@ -1261,7 +1492,7 @@ def phase3_status_endpoint():
     return phase3_model_status()
 
 
-@router.post("/predictions/phase3/{target}")
+@router.post("/predictions/phase3/{target}", dependencies=[Depends(require_role("analyst", "admin"))])
 def phase3_prediction_endpoint(target: str, req: Phase3PredictionRequest):
     """Predict with a versioned Phase 3 candidate artifact from feature values."""
     from backend.app.services.phase3_inference import predict_phase3
@@ -1269,7 +1500,7 @@ def phase3_prediction_endpoint(target: str, req: Phase3PredictionRequest):
     return predict_phase3(target, req.features)
 
 
-@router.get("/explainability/ml-forecast/{ticker}")
+@router.get("/explainability/ml-forecast/{ticker}", dependencies=[Depends(require_auth)])
 def explain_ml_forecast_endpoint(ticker: str, db: Session = Depends(get_db)):
     """
     SHAP explanation of the actual production RandomForest profit
@@ -1278,85 +1509,76 @@ def explain_ml_forecast_endpoint(ticker: str, db: Session = Depends(get_db)):
     """
     from backend.app.services.ml_forecast import explain_ml_forecast
 
-    return explain_ml_forecast(db, ticker)
+    return explain_ml_forecast(db, _safe_ticker_param(ticker))
 
 
-@router.get("/explainability/phase2/{model}/{ticker}")
+@router.get("/explainability/phase2/{model}/{ticker}", dependencies=[Depends(require_auth)])
 def explain_phase2_endpoint(model: str, ticker: str, db: Session = Depends(get_db)):
     """Phase 7: SHAP explanation of a Phase 2 model (revenue_growth,
     profit_up, distress). Suppressed honestly when inputs are severe OOD."""
     from backend.app.services.phase2_forecasts import explain_phase2
 
-    return explain_phase2(db, ticker, model)
+    return explain_phase2(db, _safe_ticker_param(ticker), model)
 
 
 # ============================================================================
 # Phase 9: Watchlist, Portfolio, Comparison, Automated Reports
 # ============================================================================
 
-class WatchlistRequest(_BaseModel):
-    ticker: str
-    note: Optional[str] = None
-
-
-class HoldingRequest(_BaseModel):
-    ticker: str
-    weight_pct: float
-
-
-@router.get("/watchlist")
+@router.get("/watchlist", dependencies=[Depends(require_auth)])
 def watchlist_endpoint(db: Session = Depends(get_db)):
     from backend.app.services.portfolio_service import watchlist_list
 
     return {"items": watchlist_list(db)}
 
 
-@router.post("/watchlist")
+@router.post("/watchlist", dependencies=[Depends(require_role("analyst", "admin"))])
 def watchlist_add_endpoint(req: WatchlistRequest, db: Session = Depends(get_db)):
     from backend.app.services.portfolio_service import watchlist_add
 
     return watchlist_add(db, req.ticker, req.note)
 
 
-@router.delete("/watchlist/{ticker}")
+@router.delete("/watchlist/{ticker}", dependencies=[Depends(require_role("analyst", "admin"))])
 def watchlist_remove_endpoint(ticker: str, db: Session = Depends(get_db)):
     from backend.app.services.portfolio_service import watchlist_remove
 
-    return watchlist_remove(db, ticker)
+    return watchlist_remove(db, _safe_ticker_param(ticker))
 
 
-@router.get("/portfolio")
+@router.get("/portfolio", dependencies=[Depends(require_auth)])
 def portfolio_endpoint(db: Session = Depends(get_db)):
     from backend.app.services.portfolio_service import portfolio_summary
 
     return portfolio_summary(db)
 
 
-@router.post("/portfolio/holdings")
+@router.post("/portfolio/holdings", dependencies=[Depends(require_role("analyst", "admin"))])
 def holding_upsert_endpoint(req: HoldingRequest, db: Session = Depends(get_db)):
     from backend.app.services.portfolio_service import holding_upsert
 
     return holding_upsert(db, req.ticker, req.weight_pct)
 
 
-@router.delete("/portfolio/holdings/{ticker}")
+@router.delete("/portfolio/holdings/{ticker}", dependencies=[Depends(require_role("analyst", "admin"))])
 def holding_remove_endpoint(ticker: str, db: Session = Depends(get_db)):
     from backend.app.services.portfolio_service import holding_remove
 
-    return holding_remove(db, ticker)
+    return holding_remove(db, _safe_ticker_param(ticker))
 
 
-@router.get("/compare")
+@router.get("/compare", dependencies=[Depends(require_auth)])
 def compare_endpoint(tickers: str, db: Session = Depends(get_db)):
     """Compare up to 6 tickers, comma-separated."""
     from backend.app.services.portfolio_service import compare_companies
 
-    return compare_companies(db, [t for t in tickers.split(",") if t.strip()])
+    parsed = [_safe_ticker_param(t) for t in tickers.split(",") if t.strip()]
+    return compare_companies(db, parsed)
 
 
-@router.get("/reports/{ticker}")
+@router.get("/reports/{ticker}", dependencies=[Depends(require_auth)])
 def report_endpoint(ticker: str, db: Session = Depends(get_db)):
     """Automated markdown report aggregating verified signals."""
     from backend.app.services.portfolio_service import generate_report
 
-    return generate_report(db, ticker)
+    return generate_report(db, _safe_ticker_param(ticker))

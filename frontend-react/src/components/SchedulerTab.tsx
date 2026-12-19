@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { fetchSchedulerStatus, fetchSchedulerLogs, triggerSchedulerCheck, simulateNewReport } from '../services/api';
-import { Clock, Play, AlertCircle, CheckCircle2, History, RotateCw, FileCode } from 'lucide-react';
+import { Clock, Play, CheckCircle2, History, RotateCw, FileCode } from 'lucide-react';
 
 interface SchedulerTabProps {
   selectedTicker: string;
@@ -13,7 +13,7 @@ export const SchedulerTab: React.FC<SchedulerTabProps> = ({ selectedTicker }) =>
   const [simulating, setSimulating] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     setLoading(true);
     try {
       const [sRes, lRes] = await Promise.all([
@@ -25,10 +25,19 @@ export const SchedulerTab: React.FC<SchedulerTabProps> = ({ selectedTicker }) =>
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
-    loadData();
+    let active = true;
+    Promise.all([
+      fetchSchedulerStatus().catch(() => null),
+      fetchSchedulerLogs(15).catch(() => []),
+    ]).then(([sRes, lRes]) => {
+      if (!active) return;
+      setStatus(sRes);
+      setLogs(Array.isArray(lRes) ? lRes : lRes?.logs || []);
+    });
+    return () => { active = false; };
   }, []);
 
   const handleManualCheck = async () => {
@@ -104,24 +113,36 @@ export const SchedulerTab: React.FC<SchedulerTabProps> = ({ selectedTicker }) =>
         <div className="clay-card p-5">
           <p className="text-xs font-bold text-slate-400 uppercase">Scheduler State</p>
           <div className="flex items-center gap-2 mt-2">
-            <span className="w-3 h-3 rounded-full bg-emerald-500 animate-pulse" />
+            <span
+              className={`w-3 h-3 rounded-full ${
+                status?.scheduler_active ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'
+              }`}
+            />
             <h3 className="text-xl font-black text-slate-800">
-              {status?.scheduler_active ? 'Active & Polling' : 'Inactive / backend unreachable'}
+              {status ? (status.scheduler_active ? 'Active & Polling' : 'Disabled (Manual Only)') : 'Status Unavailable'}
             </h3>
           </div>
-          <p className="text-[11px] text-slate-500 mt-1">Jobs: Financial Check, Model Retraining</p>
+          <p className="text-[11px] text-slate-500 mt-1">
+            Last check: {status?.last_check_timestamp ? String(status.last_check_timestamp).slice(0, 19).replace('T', ' ') : 'None yet'}
+          </p>
         </div>
 
         <div className="clay-card p-5">
           <p className="text-xs font-bold text-slate-400 uppercase">Interval Schedule</p>
-          <h3 className="text-xl font-black text-slate-800 mt-2">Every 6 Hours</h3>
-          <p className="text-[11px] text-indigo-600 font-semibold mt-1">Next Run: ~2 hours</p>
+          <h3 className="text-xl font-black text-slate-800 mt-2">
+            {status?.poll_interval_minutes ? `Every ${status.poll_interval_minutes} min` : 'Not configured'}
+          </h3>
+          <p className="text-[11px] text-indigo-600 font-semibold mt-1">
+            Next Run: {status?.next_scheduled_run ? String(status.next_scheduled_run).slice(0, 19).replace('T', ' ') : 'Not scheduled'}
+          </p>
         </div>
 
         <div className="clay-card p-5">
-          <p className="text-xs font-bold text-slate-400 uppercase">Automated Retraining</p>
-          <h3 className="text-xl font-black text-slate-800 mt-2">Enabled</h3>
-          <p className="text-[11px] text-emerald-600 font-semibold mt-1">Prophet · ARIMA · XGBoost</p>
+          <p className="text-xs font-bold text-slate-400 uppercase">Monitored Coverage</p>
+          <h3 className="text-xl font-black text-slate-800 mt-2">
+            {status?.monitored_companies_count != null ? `${status.monitored_companies_count} Companies` : 'Unavailable'}
+          </h3>
+          <p className="text-[11px] text-emerald-600 font-semibold mt-1">Filing & Statement Watcher</p>
         </div>
       </div>
 
@@ -144,7 +165,7 @@ export const SchedulerTab: React.FC<SchedulerTabProps> = ({ selectedTicker }) =>
             <thead>
               <tr className="border-b border-slate-200 text-slate-400 font-bold uppercase tracking-wider">
                 <th className="pb-2.5">Timestamp</th>
-                <th className="pb-2.5">Job Name</th>
+                <th className="pb-2.5">Event Type</th>
                 <th className="pb-2.5">Ticker Target</th>
                 <th className="pb-2.5">Details</th>
                 <th className="pb-2.5">Outcome</th>
@@ -152,39 +173,32 @@ export const SchedulerTab: React.FC<SchedulerTabProps> = ({ selectedTicker }) =>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {logs.map((log, idx) => (
-                <tr key={idx} className="hover:bg-slate-50/50">
-                  <td className="py-2.5 text-slate-500 font-mono text-[11px]">{log.timestamp || '2026-11-17 12:00'}</td>
-                  <td className="py-2.5 font-bold text-slate-800">{log.job_name || 'check_data_freshness'}</td>
-                  <td className="py-2.5 font-semibold text-indigo-600">{log.ticker || selectedTicker}</td>
-                  <td className="py-2.5 text-slate-600 truncate max-w-sm">{log.message || 'All metrics up to date.'}</td>
+                <tr key={log.id ?? idx} className="hover:bg-slate-50/50">
+                  <td className="py-2.5 text-slate-500 font-mono text-[11px]">
+                    {log.created_at ? String(log.created_at).slice(0, 19).replace('T', ' ') : (log.timestamp || '—')}
+                  </td>
+                  <td className="py-2.5 font-bold text-slate-800">{log.event_type || log.job_name || 'CHECK'}</td>
+                  <td className="py-2.5 font-semibold text-indigo-600">{log.ticker || 'ALL'}</td>
+                  <td className="py-2.5 text-slate-600 truncate max-w-sm">{log.details || log.message || '—'}</td>
                   <td className="py-2.5">
-                    <span className="clay-badge bg-emerald-50 text-emerald-700 border border-emerald-200">
-                      SUCCESS
+                    <span
+                      className={`clay-badge border ${
+                        String(log.status || '').toUpperCase().includes('FAIL') || String(log.status || '').toUpperCase().includes('ERROR')
+                          ? 'bg-rose-50 text-rose-700 border-rose-200'
+                          : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                      }`}
+                    >
+                      {log.status || 'RECORDED'}
                     </span>
                   </td>
                 </tr>
               ))}
               {logs.length === 0 && (
-                <>
-                  <tr className="hover:bg-slate-50/50">
-                    <td className="py-2.5 text-slate-500 font-mono text-[11px]">Just now</td>
-                    <td className="py-2.5 font-bold text-slate-800">monitor_filings_job</td>
-                    <td className="py-2.5 font-semibold text-indigo-600">{selectedTicker}</td>
-                    <td className="py-2.5 text-slate-600">Verified data integrity against SEC EDGAR.</td>
-                    <td className="py-2.5">
-                      <span className="clay-badge bg-emerald-50 text-emerald-700">OK</span>
-                    </td>
-                  </tr>
-                  <tr className="hover:bg-slate-50/50">
-                    <td className="py-2.5 text-slate-500 font-mono text-[11px]">6 hours ago</td>
-                    <td className="py-2.5 font-bold text-slate-800">retrain_ml_models_job</td>
-                    <td className="py-2.5 font-semibold text-indigo-600">{selectedTicker}</td>
-                    <td className="py-2.5 text-slate-600">Retrained Prophet, ARIMA, XGBoost with latest quarter.</td>
-                    <td className="py-2.5">
-                      <span className="clay-badge bg-emerald-50 text-emerald-700">OK</span>
-                    </td>
-                  </tr>
-                </>
+                <tr>
+                  <td colSpan={5} className="py-8 text-center text-slate-400">
+                    No scheduler audit logs recorded yet. Run Check Freshness Now to create one.
+                  </td>
+                </tr>
               )}
             </tbody>
           </table>

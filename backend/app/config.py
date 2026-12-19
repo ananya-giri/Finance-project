@@ -1,4 +1,5 @@
 import os
+import secrets
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
@@ -44,12 +45,22 @@ GOOGLE_API_KEY = os.getenv("GOOGLE_API_KEY") or os.getenv("GEMINI_API_KEY") or "
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
 
 # Browser origins allowed to call the API (comma-separated). Defaults to
-# local development origins; set FININTEL_CORS_ORIGINS in production.
+# local development origins; wildcard "*" is stripped so it can never be
+# combined with allow_credentials=True.
 CORS_ORIGINS = [
     origin.strip()
     for origin in os.getenv(
         "FININTEL_CORS_ORIGINS",
         "http://localhost:5173,http://127.0.0.1:5173,http://localhost:8000,http://127.0.0.1:8000",
     ).split(",")
-    if origin.strip()
+    if origin.strip() and origin.strip() != "*"
 ]
+
+# Authentication, Session & Rate Limiting
+AUTH_REQUIRED = os.getenv("FININTEL_AUTH_REQUIRED", "true").lower() not in {"0", "false", "no"}
+SESSION_SECRET = os.getenv("FININTEL_SESSION_SECRET") or secrets.token_urlsafe(48)
+SESSION_TTL_MINUTES = max(5, int(os.getenv("FININTEL_SESSION_TTL_MINUTES", "480")))
+API_KEY = os.getenv("FININTEL_API_KEY", "")
+RATE_LIMIT_PER_MIN = max(10, int(os.getenv("FININTEL_RATE_LIMIT_PER_MIN", "120")))
+EXPENSIVE_RATE_LIMIT_PER_MIN = max(5, int(os.getenv("FININTEL_EXPENSIVE_RATE_LIMIT_PER_MIN", "25")))
+ALLOW_EXTERNAL_MODEL_PATH = os.getenv("FININTEL_ALLOW_EXTERNAL_MODEL_PATH", "false").lower() in {"1", "true", "yes"}

@@ -1,3 +1,4 @@
+import threading
 import time
 import logging
 from abc import ABC, abstractmethod
@@ -26,13 +27,16 @@ class AgentContext:
         self.db = db
         self.parameters = parameters or {}
         self.shared_memory = shared_memory if shared_memory is not None else {}
+        self._lock = threading.Lock()
         self.run_id = run_id or f"run_{int(time.time()*1000)}"
 
     def get_shared(self, key: str, default: Any = None) -> Any:
-        return self.shared_memory.get(key, default)
+        with self._lock:
+            return self.shared_memory.get(key, default)
 
     def set_shared(self, key: str, value: Any):
-        self.shared_memory[key] = value
+        with self._lock:
+            self.shared_memory[key] = value
 
 
 class AgentResult:

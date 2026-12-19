@@ -1,3 +1,149 @@
+// Security helpers: HTML escaping, safe URL validation, and Bearer/cookie fetch wrapper
+function escapeHtml(val) {
+  if (val === null || val === undefined) return '';
+  return String(val)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function safeHttpUrl(url) {
+  if (!url || typeof url !== 'string') return '';
+  const trimmed = url.trim();
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed, window.location.origin);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return parsed.href;
+    }
+  } catch (e) {
+    return '';
+  }
+  return '';
+}
+
+(function patchApiFetch() {
+  const originalFetch = window.fetch.bind(window);
+  window.fetch = async (input, init = {}) => {
+    const urlStr = typeof input === 'string' ? input : (input && input.url) || '';
+    if (urlStr.startsWith('/api/')) {
+      const token = sessionStorage.getItem('finintel_access_token');
+      const headers = new Headers(init.headers || {});
+      if (token && !headers.has('Authorization')) {
+        headers.set('Authorization', `Bearer ${token}`);
+      }
+      init = { ...init, credentials: 'same-origin', headers };
+    }
+    const resp = await originalFetch(input, init);
+    if (resp.status === 401 && urlStr.startsWith('/api/') && !urlStr.startsWith('/api/auth/')) {
+      sessionStorage.removeItem('finintel_access_token');
+      if (typeof openLegacyAuthModal === 'function') {
+        openLegacyAuthModal();
+      }
+    }
+    return resp;
+  };
+})();
+
+let legacyAuthMode = 'login';
+
+function setLegacyAuthModalVisible(show) {
+  const modal = document.getElementById('legacy-auth-modal');
+  if (!modal) return;
+  modal.classList.toggle('hidden', !show);
+  modal.style.display = show ? 'flex' : 'none';
+}
+
+function toggleLegacyAuthMode() {
+  legacyAuthMode = legacyAuthMode === 'login' ? 'register' : 'login';
+  const title = document.getElementById('legacy-auth-title');
+  const submit = document.getElementById('legacy-auth-submit');
+  const toggle = document.getElementById('legacy-auth-toggle');
+  if (title) title.textContent = legacyAuthMode === 'register' ? 'FinIntel Register' : 'FinIntel Sign In';
+  if (submit) submit.textContent = legacyAuthMode === 'register' ? 'Register & Sign In' : 'Sign In';
+  if (toggle) toggle.textContent = legacyAuthMode === 'register' ? 'Already have an account? Sign In' : 'Need an account? Register';
+}
+
+function openLegacyAuthModal() {
+  const errEl = document.getElementById('legacy-auth-error');
+  if (errEl) {
+    errEl.style.display = 'none';
+    errEl.textContent = '';
+  }
+  setLegacyAuthModalVisible(true);
+}
+
+async function submitLegacyAuth(e) {
+  e.preventDefault();
+  const username = (document.getElementById('legacy-auth-username')?.value || '').trim();
+  const password = document.getElementById('legacy-auth-password')?.value || '';
+  const errEl = document.getElementById('legacy-auth-error');
+  if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
+  const endpoint = legacyAuthMode === 'register' ? '/api/auth/register' : '/api/auth/login';
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username, password }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || 'Authentication failed');
+    if (data.access_token) sessionStorage.setItem('finintel_access_token', data.access_token);
+    setLegacyAuthModalVisible(false);
+    await syncLegacyAuthState();
+    loadDashboard();
+    loadSchedulerStatus();
+    loadRagStatus();
+  } catch (err) {
+    if (errEl) {
+      errEl.textContent = err.message || 'Authentication failed';
+      errEl.style.display = 'block';
+    }
+  }
+}
+
+async function legacyLogout() {
+  await fetch('/api/auth/logout', { method: 'POST' }).catch(() => {});
+  sessionStorage.removeItem('finintel_access_token');
+  await syncLegacyAuthState();
+}
+
+async function syncLegacyAuthState() {
+  try {
+    const res = await fetch('/api/auth/status');
+    if (!res.ok) return true;
+    const st = await res.json();
+    const userLabel = document.getElementById('legacy-auth-user');
+    const authBtn = document.getElementById('legacy-auth-btn');
+    if (st.authenticated && st.user) {
+      if (userLabel) userLabel.textContent = `${st.user.username} (${st.user.role})`;
+      if (authBtn) {
+        authBtn.style.display = st.auth_required ? 'inline-flex' : 'none';
+        authBtn.textContent = 'Sign Out';
+        authBtn.onclick = legacyLogout;
+      }
+      setLegacyAuthModalVisible(false);
+      return true;
+    }
+    if (userLabel) userLabel.textContent = st.auth_required ? 'Not signed in' : 'Auth optional';
+    if (authBtn) {
+      authBtn.style.display = st.auth_required ? 'inline-flex' : 'none';
+      authBtn.textContent = 'Sign In';
+      authBtn.onclick = openLegacyAuthModal;
+    }
+    if (st.auth_required) {
+      if (st.bootstrap_available && legacyAuthMode !== 'register') toggleLegacyAuthMode();
+      openLegacyAuthModal();
+      return false;
+    }
+    return true;
+  } catch {
+    return true;
+  }
+}
+
 // State
 let currentTab = 'dashboard';
 let companiesData = [];
@@ -12,13 +158,20 @@ const statusDot = document.getElementById('status-dot');
 const statusText = document.getElementById('status-text');
 
 // Initialize
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
+  const authForm = document.getElementById('legacy-auth-form');
+  if (authForm) authForm.addEventListener('submit', submitLegacyAuth);
+  const authToggle = document.getElementById('legacy-auth-toggle');
+  if (authToggle) authToggle.addEventListener('click', toggleLegacyAuthMode);
   setupNavigation();
   setupDropZone();
   checkApiHealth();
-  loadDashboard();
-  loadSchedulerStatus();
-  loadRagStatus();
+  const canLoadProtected = await syncLegacyAuthState();
+  if (canLoadProtected) {
+    loadDashboard();
+    loadSchedulerStatus();
+    loadRagStatus();
+  }
 });
 
 // Navigation Handling
@@ -155,24 +308,24 @@ async function loadDashboard() {
 
     tbody.innerHTML = companiesData.map(c => `
       <tr>
-        <td><span class="ticker-tag">${c.ticker}</span></td>
-        <td><strong>${c.name}</strong></td>
-        <td>${c.sector || '—'}</td>
-        <td>${c.years_of_data_available} yrs</td>
+        <td><span class="ticker-tag">${escapeHtml(c.ticker)}</span></td>
+        <td><strong>${escapeHtml(c.name)}</strong></td>
+        <td>${escapeHtml(c.sector || '—')}</td>
+        <td>${escapeHtml(c.years_of_data_available)} yrs</td>
         <td>
           <span class="status-badge ${c.has_five_year_history ? 'complete' : 'pending'}">
-            ${c.has_five_year_history ? '✓ 5-Yr Verified' : `${c.years_of_data_available}/5 yrs`}
+            ${c.has_five_year_history ? '✓ 5-Yr Verified' : `${escapeHtml(c.years_of_data_available)}/5 yrs`}
           </span>
         </td>
-        <td>${c.latest_fiscal_period || '—'}</td>
+        <td>${escapeHtml(c.latest_fiscal_period || '—')}</td>
         <td>${c.auto_sync_enabled ? '<span style="color:var(--accent-green)">Enabled</span>' : '<span style="color:var(--text-muted)">Disabled</span>'}</td>
         <td>
-          <button class="btn btn-ghost btn-sm" onclick="viewMetricsFor('${c.ticker}')">Metrics</button>
+          <button class="btn btn-ghost btn-sm" onclick="viewMetricsFor('${escapeHtml(c.ticker)}')">Metrics</button>
         </td>
       </tr>
     `).join('');
   } catch (err) {
-    tbody.innerHTML = `<tr><td colspan="8" style="color:var(--accent-rose);text-align:center;padding:20px;">Failed to load companies: ${err.message}</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="8" style="color:var(--accent-rose);text-align:center;padding:20px;">Failed to load companies: ${escapeHtml(err.message)}</td></tr>`;
   }
 }
 
@@ -213,19 +366,19 @@ async function ingestHistoricalData() {
 
     resBox.className = 'result-box success';
     resBox.innerHTML = `
-      <strong>Success! Historical Data Ingested for ${data.ticker} (${data.company_name})</strong><br>
-      • Years of Data: <strong>${data.years_of_data_available} years</strong><br>
+      <strong>Success! Historical Data Ingested for ${escapeHtml(data.ticker)} (${escapeHtml(data.company_name)})</strong><br>
+      • Years of Data: <strong>${escapeHtml(data.years_of_data_available)} years</strong><br>
       • 5-Year Requirement Satisfied: <strong>${data.has_five_year_history ? 'YES (FR-001 Compliant)' : 'Partial'}</strong><br>
-      • Statements Ingested: <strong>${data.statements_ingested}</strong> (Income, Balance, Cash Flow)<br>
-      • Metric Periods Computed: <strong>${data.metrics_computed}</strong> periods<br>
-      • Latest Period: <strong>${data.latest_fiscal_period}</strong>
+      • Statements Ingested: <strong>${escapeHtml(data.statements_ingested)}</strong> (Income, Balance, Cash Flow)<br>
+      • Metric Periods Computed: <strong>${escapeHtml(data.metrics_computed)}</strong> periods<br>
+      • Latest Period: <strong>${escapeHtml(data.latest_fiscal_period)}</strong>
     `;
 
     showToast(`Successfully ingested ${data.ticker}`);
     loadDashboard();
   } catch (err) {
     resBox.className = 'result-box error';
-    resBox.innerHTML = `<strong>Error:</strong> ${err.message}`;
+    resBox.innerHTML = `<strong>Error:</strong> ${escapeHtml(err.message)}`;
     showToast(`Error: ${err.message}`);
   } finally {
     btn.disabled = false;
@@ -273,7 +426,7 @@ function setupDropZone() {
   function handleFile(file) {
     selectedFile = file;
     selectedName.classList.remove('hidden');
-    selectedName.innerHTML = `<span>File: <strong>${file.name}</strong> (${(file.size / 1024).toFixed(1)} KB)</span> <button class="btn btn-ghost btn-sm" onclick="clearFile()">×</button>`;
+    selectedName.innerHTML = `<span>File: <strong>${escapeHtml(file.name)}</strong> (${(file.size / 1024).toFixed(1)} KB)</span> <button class="btn btn-ghost btn-sm" onclick="clearFile()">×</button>`;
   }
 }
 
@@ -363,18 +516,18 @@ async function loadDocuments() {
     container.innerHTML = docs.map(d => `
       <div class="doc-card">
         <div class="doc-info">
-          <span class="doc-title">${d.title}</span>
+          <span class="doc-title">${escapeHtml(d.title)}</span>
           <div class="doc-meta">
-            <span class="doc-badge">${d.doc_type}</span>
-            <span>Ticker: <strong>${d.ticker}</strong></span>
-            <span>Period: ${d.fiscal_period || '—'}</span>
+            <span class="doc-badge">${escapeHtml(d.doc_type)}</span>
+            <span>Ticker: <strong>${escapeHtml(d.ticker)}</strong></span>
+            <span>Period: ${escapeHtml(d.fiscal_period || '—')}</span>
             <span>Size: ${(d.file_size_bytes / 1024).toFixed(1)} KB</span>
           </div>
         </div>
       </div>
     `).join('');
   } catch (err) {
-    container.innerHTML = `<div style="color:var(--accent-rose);padding:16px;">Failed to load documents: ${err.message}</div>`;
+    container.innerHTML = `<div style="color:var(--accent-rose);padding:16px;">Failed to load documents: ${escapeHtml(err.message)}</div>`;
   }
 }
 
@@ -999,19 +1152,19 @@ function renderMarketNews(news) {
       <div class="news-card">
         <div>
           <div class="news-card-meta">
-            <span><strong>${item.source}</strong> • ${evDate}</span>
+            <span><strong>${escapeHtml(item.source)}</strong> • ${escapeHtml(evDate)}</span>
             <div style="display: flex; gap: 4px; align-items: center;">
               ${sentimentPill}
-              <span class="badge-impact ${impactClass}">${item.impact_category}</span>
+              <span class="badge-impact ${impactClass}">${escapeHtml(item.impact_category)}</span>
             </div>
           </div>
-          <h3 class="news-title">${item.title}</h3>
-          <p class="news-summary">${item.summary}</p>
+          <h3 class="news-title">${escapeHtml(item.title)}</h3>
+          <p class="news-summary">${escapeHtml(item.summary)}</p>
         </div>
 
         <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 10px; font-size: 0.75rem;">
-          <span class="text-muted">Impact: ${item.severity}</span>
-          ${item.source_url ? `<a href="${item.source_url}" target="_blank" rel="noopener noreferrer" style="color: var(--accent-cyan); text-decoration: none;">Read Report &rarr;</a>` : ''}
+          <span class="text-muted">Impact: ${escapeHtml(item.severity)}</span>
+          ${safeHttpUrl(item.source_url) ? `<a href="${escapeHtml(safeHttpUrl(item.source_url))}" target="_blank" rel="noopener noreferrer" style="color: var(--accent-cyan); text-decoration: none;">Read Report &rarr;</a>` : ''}
         </div>
       </div>
     `;
@@ -1551,31 +1704,31 @@ async function runSemanticSearch() {
       <div class="evidence-item-card">
         <div class="evidence-top">
           <div style="display:flex; align-items:center; gap:8px;">
-            <span class="ticker-tag">${ev.ticker}</span>
-            <span class="provenance-tag">${ev.doc_type}</span>
-            <span style="font-size:0.8rem; font-weight:600; color:var(--text-primary);">${ev.title}</span>
+            <span class="ticker-tag">${escapeHtml(ev.ticker)}</span>
+            <span class="provenance-tag">${escapeHtml(ev.doc_type)}</span>
+            <span style="font-size:0.8rem; font-weight:600; color:var(--text-primary);">${escapeHtml(ev.title)}</span>
           </div>
           <div class="similarity-badge">
             ${(ev.similarity_score * 100).toFixed(1)}% Sim
           </div>
         </div>
         <div class="evidence-text">
-          "${ev.text.replace(/</g, '&lt;').replace(/>/g, '&gt;')}"
+          "${escapeHtml(ev.text)}"
         </div>
         <div class="evidence-meta-footer">
-          <span><strong>Source:</strong> ${ev.file_name}</span>
-          <span><strong>Period:</strong> ${ev.fiscal_period || 'N/A'}</span>
-          <span><strong>Chunk:</strong> #${ev.chunk_index}</span>
-          <span><strong>Industry:</strong> ${ev.metadata.industry || 'Corporate'}</span>
-          <span><strong>Geography:</strong> ${ev.metadata.geography || 'Global'}</span>
-          <span><strong>Confidence:</strong> ${(ev.metadata.confidence_score * 100).toFixed(0)}%</span>
+          <span><strong>Source:</strong> ${escapeHtml(ev.file_name)}</span>
+          <span><strong>Period:</strong> ${escapeHtml(ev.fiscal_period || 'N/A')}</span>
+          <span><strong>Chunk:</strong> #${escapeHtml(ev.chunk_index)}</span>
+          <span><strong>Industry:</strong> ${escapeHtml((ev.metadata && ev.metadata.industry) || 'Corporate')}</span>
+          <span><strong>Geography:</strong> ${escapeHtml((ev.metadata && ev.metadata.geography) || 'Global')}</span>
+          <span><strong>Confidence:</strong> ${ev.metadata && ev.metadata.confidence_score != null ? (ev.metadata.confidence_score * 100).toFixed(0) : 0}%</span>
         </div>
       </div>
     `).join('');
 
     showToast(`Retrieved ${data.results_count} evidence chunks`);
   } catch (err) {
-    resultsContainer.innerHTML = `<div style="color:var(--accent-rose); padding:16px;">Error: ${err.message}</div>`;
+    resultsContainer.innerHTML = `<div style="color:var(--accent-rose); padding:16px;">Error: ${escapeHtml(err.message)}</div>`;
     showToast(`Search error: ${err.message}`);
   } finally {
     btn.disabled = false;
@@ -1642,7 +1795,7 @@ async function generateRecommendation() {
         </div>
       </div>
 
-      <div class="recom-body">${data.recommendation.replace(/</g, '&lt;').replace(/>/g, '&gt;')}</div>
+      <div class="recom-body">${escapeHtml(data.recommendation)}</div>
 
       ${isGrounded && data.key_findings.length > 0 ? `
         <div style="margin-top:14px;">
@@ -1650,7 +1803,7 @@ async function generateRecommendation() {
             Key Factual Findings
           </h4>
           <ul class="findings-list">
-            ${data.key_findings.map(f => `<li>${f}</li>`).join('')}
+            ${data.key_findings.map(f => `<li>${escapeHtml(f)}</li>`).join('')}
           </ul>
         </div>
       ` : ''}
@@ -1664,12 +1817,12 @@ async function generateRecommendation() {
             ${data.citations.map(c => `
               <div class="citation-card">
                 <div class="citation-card-head">
-                  <span style="color:var(--accent-indigo); font-weight:700;">[${c.citation_id}] ${c.title}</span>
+                  <span style="color:var(--accent-indigo); font-weight:700;">[${escapeHtml(c.citation_id)}] ${escapeHtml(c.title)}</span>
                   <span class="similarity-badge">${(c.similarity_score * 100).toFixed(1)}% Match</span>
                 </div>
-                <div class="citation-excerpt">"${c.excerpt}"</div>
+                <div class="citation-excerpt">"${escapeHtml(c.excerpt)}"</div>
                 <div style="font-size:0.72rem; color:var(--text-muted); margin-top:4px;">
-                  Doc #${c.document_id} • ${c.file_name} • ${c.fiscal_period || 'N/A'} • Chunk #${c.chunk_index} • Conf: ${(c.confidence_score * 100).toFixed(0)}%
+                  Doc #${escapeHtml(c.document_id)} • ${escapeHtml(c.file_name)} • ${escapeHtml(c.fiscal_period || 'N/A')} • Chunk #${escapeHtml(c.chunk_index)} • Conf: ${(c.confidence_score * 100).toFixed(0)}%
                 </div>
               </div>
             `).join('')}

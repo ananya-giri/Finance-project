@@ -416,6 +416,11 @@ class RAGService:
                 .filter(DocumentChunk.document_id == document_id)
                 .delete(synchronize_session=False)
             )
+            try:
+                from backend.app.services.chroma_service import ChromaService
+                ChromaService.delete_document_chunks(str(document_id))
+            except Exception:
+                pass
             merged_meta = {**existing_meta, **assessment}
             doc.metadata_json = json.dumps(merged_meta)
             db.commit()
@@ -1038,20 +1043,27 @@ class RAGService:
 
     @staticmethod
     def _load_document_text(doc: UnstructuredDocument) -> str:
-        """Helper to reload document text from disk if missing in memory, resolving cross-platform/relocated upload paths."""
-        file_path = Path(doc.file_path) if doc.file_path else None
+        """Helper to reload document text from disk if missing in memory, enforcing UPLOAD_DIR containment."""
+        upload_root = UPLOAD_DIR.resolve()
+
+        def _is_contained(candidate: Path) -> Optional[Path]:
+            try:
+                resolved = candidate.resolve()
+            except Exception:
+                return None
+            if upload_root == resolved or upload_root in resolved.parents:
+                return resolved if resolved.is_file() else None
+            return None
+
         resolved_path = None
-        if file_path and file_path.exists():
-            resolved_path = file_path
-        elif file_path:
-            candidate = UPLOAD_DIR / file_path.name
-            if candidate.exists():
-                resolved_path = candidate
+        if doc.file_path:
+            raw_path = Path(doc.file_path)
+            resolved_path = _is_contained(raw_path) or _is_contained(UPLOAD_DIR / raw_path.name)
 
         if not resolved_path and doc.file_name:
-            candidate = UPLOAD_DIR / doc.file_name
-            if candidate.exists():
-                resolved_path = candidate
+            safe_name = Path(doc.file_name).name
+            if safe_name:
+                resolved_path = _is_contained(UPLOAD_DIR / safe_name)
 
         if not resolved_path:
             return doc.content_snippet or ""
